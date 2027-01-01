@@ -1,10 +1,12 @@
 # Changes
 
-## Unreleased
+## 1.6.0
 
 ### Changes
 
-- The zip no longer includes `config.json`. The server creates it with the defaults on first start, so updating never resets your settings.
+- Now works on 5.0. On 4.1, keep using 1.5.2.
+- Added the new maps: Terminal, the blackout Lab, the Infected Lab, the Infected Factory and the first Ground Zero raid.
+- Fixed updates overwriting your settings with the defaults.
 
 ## 1.5.2
 
