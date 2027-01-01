@@ -36,6 +36,11 @@ public sealed class ItemCatalogService(TemplateTable templateTable, LocaleServic
         ["tarkovstreets"] = "Streets of Tarkov",
         ["woods"] = "Woods",
         ["icebreaker"] = "Icebreaker",
+        ["terminal"] = "Terminal",
+        ["laboratory_dark"] = "The Lab (blackout)",
+        ["laboratory_event"] = "Infected Lab",
+        ["factory_event"] = "Infected Factory",
+        ["sandbox_start"] = "Ground Zero (first raid)",
     };
 
     public static string MapName(string id, bool portuguese = false)

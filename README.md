@@ -1,6 +1,6 @@
 # Custom Loot Pool
 
-Server mod for **SPT 4.1.6+ (4.1.x)** that lets you add any item to the map loot pools, both in containers (crates, jackets, drawers...) and as loose loot (floor / shelves), from a page in the SPT server panel.
+Server mod for **SPT 5.0** that lets you add any item to the map loot pools, both in containers (crates, jackets, drawers...) and as loose loot (floor / shelves), from a page in the SPT server panel.
 
 *(Português abaixo)*
 
@@ -107,7 +107,7 @@ exactly their share. In loose loot it only reweights items within each spawn
 spot. Bigger items sometimes don't fit a container and the game rolls another.
 The card's preview shows, per map, each tier's share and the average item value
 before and after. With the defaults, the share of items worth 50k or more in
-Customs containers roughly doubles. Simulations use the card's unsaved settings.
+Customs containers goes up about 1.7 times. Simulations use the card's unsaved settings.
 
 ### Example: recreating the Smugglers event
 
@@ -131,11 +131,11 @@ Copy `CustomLootPool.dll` and the `wwwroot` folder from `bin/Release/net10.0/` i
 For an update, copy the DLL and `wwwroot` only; keep your existing `config.json`.
 For a new installation, the server creates the config automatically.
 
-Regression tests require a local SPT 4.1 installation (default `C:\SPT`) and run
+Regression tests require a local SPT 5.0 installation (default `C:\SPT50`) and run
 without starting the game or loading player profiles:
 
 ```powershell
-dotnet test Tests/CustomLootPool.Tests.csproj -c Release -p:SPTPath=C:\SPT
+dotnet test Tests/CustomLootPool.Tests.csproj -c Release -p:SPTPath=C:\SPT50
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for the latest fixes.
@@ -152,7 +152,7 @@ MIT
 
 ## Português
 
-Mod de servidor para o **SPT 4.1** que permite adicionar qualquer item ao lootpool dos mapas, em contêineres (caixas, jaquetas, gavetas...) e como loot solto (chão / prateleiras), por uma página no painel do servidor SPT.
+Mod de servidor para o **SPT 5.0** que permite adicionar qualquer item ao lootpool dos mapas, em contêineres (caixas, jaquetas, gavetas...) e como loot solto (chão / prateleiras), por uma página no painel do servidor SPT.
 
 ### Recursos
 
@@ -212,7 +212,7 @@ continuam com a fatia exata. No loot solto, ele só troca itens dentro de cada
 ponto de spawn. Itens maiores às vezes não cabem no contêiner e o jogo sorteia
 outro. A prévia do cartão mostra, por mapa, a fatia de cada faixa e o valor médio
 por item antes e depois. Com o padrão, a fatia de itens de 50k ou mais nos
-contêineres de Customs praticamente dobra. A simulação usa as configurações do
+contêineres de Customs sobe cerca de 1,7 vez. A simulação usa as configurações do
 cartão mesmo antes de salvar.
 
 ### Exemplo: recriar o evento dos Smugglers

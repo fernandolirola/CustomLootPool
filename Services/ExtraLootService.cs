@@ -179,7 +179,9 @@ public class ExtraLootService(
     private sealed class AirdropPatch : AbstractPatch
     {
         protected override MethodBase? GetTargetMethod() =>
-            typeof(AirdropService).GetMethod("GetLootThatFitsContainer", BindingFlags.Instance | BindingFlags.NonPublic);
+            // the two-argument overload only calls this one, so patching both would add the loot twice
+            typeof(AirdropService).GetMethod("GetLootThatFitsContainer", BindingFlags.Instance | BindingFlags.NonPublic,
+                [typeof(Item), typeof(IEnumerable<List<Item>>), typeof(int)]);
 
         [PatchPrefix]
         public static void Prefix(Item container, ref IEnumerable<List<Item>> crateLootPool)

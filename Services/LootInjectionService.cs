@@ -115,7 +115,7 @@ public class LootInjectionService(
             }
 
             string mapId = (location.Base?.Id ?? key).ToLowerInvariant();
-            if (mapId is "hideout" or "privatearea" or "develop" or "suburbs" or "terminal" or "town")
+            if (mapId is "hideout" or "privatearea" or "develop" or "suburbs" or "terminal_ui" or "lighthouse2" or "town")
             {
                 continue;
             }
