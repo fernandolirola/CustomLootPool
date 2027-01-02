@@ -1,0 +1,66 @@
+@namespace CustomLootPool.Web.Components
+@using CustomLootPool.Models
+
+<div class="clp-guarantee">
+    <MudSwitch T="bool" Value="@Entry.Guaranteed" ValueChanged="@(v => Change(() => Entry.Guaranteed = v))" Color="Color.Warning" Size="Size.Small"
+               Label="@T("Garantir em todo raid", "Guarantee every raid")" />
+    @if (Entry.Guaranteed)
+    {
+        <label class="clp-mapchance clp-mapchance-on">
+            <span>@T("C\u00f3pias por raid", "Copies per raid")</span>
+            <span class="clp-mapchance-field">
+                <input type="number" min="1" max="10" step="1" value="@Entry.GuaranteedCount" @onchange="e => SetCount(e.Value?.ToString())" />
+            </span>
+        </label>
+        <button type="button" class="clp-link" @onclick="() => showMaps = !showMaps">
+            <MudIcon Icon="@(showMaps ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" Size="Size.Small" />
+            @T("Quantidade diferente por mapa", "Different amount per map")
+            @if (Maps.Count(Entry.GuaranteedMaps.ContainsKey) is > 0 and var custom)
+            {
+                <span class="clp-count-pill">@custom</span>
+            }
+        </button>
+        @if (showMaps)
+        {
+            <div class="clp-mapchances">
+                @foreach (var map in Maps)
+                {
+                    var has = Entry.GuaranteedMaps.TryGetValue(map, out var count);
+                    <label @key="map" class="@($"clp-mapchance {(has ? "clp-mapchance-on" : "")}")">
+                        <span>@ItemCatalogService.MapName(map, Pt)</span>
+                        <span class="clp-mapchance-field">
+                            <input type="number" min="0" max="10" step="1" placeholder="@Entry.GuaranteedCount" value="@(has ? count.ToString() : "")" @onchange="e => SetMap(map, e.Value?.ToString())" />
+                        </span>
+                    </label>
+                }
+                <span class="clp-help">@T("Vazio = usa a quantidade geral. 0 = sem garantia nesse mapa.", "Empty = uses the main amount. 0 = not guaranteed on that map.")</span>
+            </div>
+        }
+    }
+    <span class="clp-help">@T("Coloca c\u00f3pias extras em pontos de loot solto aleat\u00f3rios a cada raid (os mesmos pontos do Loot solto).", "Places extra copies at random loose loot spots every raid (the same spots as Loose loot).")</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public LootEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public List<string> Maps { get; set; } = [];
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public bool Pt { get; set; }
+
+    private bool showMaps;
+
+    private string T(string pt, string en) => Pt ? pt : en;
+
+    private Task Change(Action change)
+    {
+        change();
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task SetCount(string? raw) => Change(() => Entry.GuaranteedCount = int.TryParse(raw, out int count) ? Math.Clamp(count, 1, 10) : 1);
+
+    private Task SetMap(string map, string? raw) => Change(() =>
+    {
+        if (int.TryParse(raw, out int count)) Entry.GuaranteedMaps[map] = Math.Clamp(count, 0, 10);
+        else Entry.GuaranteedMaps.Remove(map);
+    });
+}

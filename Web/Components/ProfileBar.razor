@@ -1,0 +1,95 @@
+@namespace CustomLootPool.Web.Components
+@using CustomLootPool.Models
+@inject ConfigService ConfigService
+
+<div class="clp-profiles">
+    <span class="clp-field-label">@T("Perfis", "Profiles")</span>
+    @foreach (var name in profiles.Keys.Order())
+    {
+        <div class="clp-profile" @key="name">
+            @if (confirm is { } ask && ask.Name == name)
+            {
+                <span>@(ask.Delete ? T($"Apagar {name}?", $"Delete {name}?") : ask.Overwrite ? T($"Substituir {name} pela configura\u00e7\u00e3o atual?", $"Replace {name} with the current settings?") : T($"Trocar para {name}? As altera\u00e7\u00f5es n\u00e3o salvas ser\u00e3o perdidas.", $"Switch to {name}? Unsaved changes will be lost."))</span>
+                <button type="button" class="clp-btn clp-btn-danger" @onclick="Confirmed">@T("Sim", "Yes")</button>
+                <button type="button" class="clp-btn clp-btn-ghost" @onclick="() => confirm = null">@T("N\u00e3o", "No")</button>
+            }
+            else
+            {
+                <button type="button" class="clp-btn" @onclick="() => Use(name)"><MudIcon Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" /> @name</button>
+                <MudIconButton Icon="@Icons.Material.Filled.Save" Size="Size.Small" aria-label="@T($"Substituir {name}", $"Replace {name}")" title="@T("Substituir pela configura\u00e7\u00e3o atual", "Replace with the current settings")" OnClick="@(() => confirm = new(name, Delete: false, Overwrite: true))" />
+                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" aria-label="@T($"Apagar {name}", $"Delete {name}")" OnClick="@(() => confirm = new(name, Delete: true, Overwrite: false))" />
+            }
+        </div>
+    }
+    <div class="clp-profile">
+        <input type="text" maxlength="40" class="clp-profile-name" placeholder="@T("Nome do novo perfil", "New profile name")" @bind="newName" @bind:event="oninput" />
+        <button type="button" class="clp-btn" disabled="@string.IsNullOrWhiteSpace(newName)" @onclick="Create">@T("Salvar atual", "Save current")</button>
+    </div>
+    @if (error is not null)
+    {
+        <span class="clp-warn">@error</span>
+    }
+    <span class="clp-help">@T("Guarda a lista de itens, a qualidade do loot e a op\u00e7\u00e3o de multiplicadores. Clicar em um perfil j\u00e1 salva e vale a partir do pr\u00f3ximo raid.", "Stores the item list, loot quality and the multiplier option. Clicking a profile saves it right away, and it applies from the next raid.")</span>
+</div>
+
+@code {
+    private sealed record Question(string Name, bool Delete, bool Overwrite);
+
+    [Parameter, EditorRequired] public LootPoolConfig Current { get; set; } = null!;
+    [Parameter] public bool Dirty { get; set; }
+    [Parameter] public EventCallback<LootPoolConfig> OnUse { get; set; }
+    [Parameter] public bool Pt { get; set; }
+
+    private Dictionary<string, LootPoolConfig> profiles = [];
+    private string newName = "";
+    private string? error;
+    private Question? confirm;
+
+    private string T(string pt, string en) => Pt ? pt : en;
+
+    protected override void OnInitialized() => Try(() => { });
+
+    private void Try(Action action)
+    {
+        confirm = null;
+        try
+        {
+            action();
+            profiles = ConfigService.LoadProfiles();
+            error = null;
+        }
+        catch (Exception ex)
+        {
+            error = T("Erro nos perfis: ", "Profile error: ") + ex.Message;
+        }
+    }
+
+    private void Create()
+    {
+        string name = newName.Trim();
+        if (profiles.ContainsKey(name))
+        {
+            confirm = new(name, Delete: false, Overwrite: true);
+            return;
+        }
+
+        Try(() => ConfigService.SaveProfile(name, Current));
+        if (error is null) newName = "";
+    }
+
+    private Task Use(string name)
+    {
+        if (!Dirty) return OnUse.InvokeAsync(ConfigService.CloneConfigOf(profiles[name]));
+        confirm = new(name, Delete: false, Overwrite: false);
+        return Task.CompletedTask;
+    }
+
+    private async Task Confirmed()
+    {
+        if (confirm is not { } ask) return;
+        confirm = null;
+        if (ask.Delete) Try(() => ConfigService.DeleteProfile(ask.Name));
+        else if (ask.Overwrite) Try(() => ConfigService.SaveProfile(ask.Name, Current));
+        else await OnUse.InvokeAsync(ConfigService.CloneConfigOf(profiles[ask.Name]));
+    }
+}

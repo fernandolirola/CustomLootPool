@@ -132,6 +132,17 @@ public class LootInjectionService(
                 return data;
             });
 
+            // Items the server puts in one fixed container, outside the container's own pool
+            location.StaticContainers?.AddTransformer(data =>
+            {
+                if (!_bypass && data is not null)
+                {
+                    SafeRun(mapId, "forced", () => ApplyForced(mapId, data));
+                }
+
+                return data;
+            });
+
             location.LooseLoot?.AddTransformer(data =>
             {
                 if (!_bypass && data is not null)
@@ -151,6 +162,7 @@ public class LootInjectionService(
         foreach (var location in _maps.Values)
         {
             InvokeClear(location.StaticLoot);
+            InvokeClear(location.StaticContainers);
             InvokeClear(location.LooseLoot);
         }
     }
@@ -188,7 +200,7 @@ public class LootInjectionService(
 
     private string MapName(string id) => ItemCatalogService.MapName(id, configService.IsPortuguese);
 
-    private IEnumerable<LootEntry> EntriesFor(string mapId)
+    internal IEnumerable<LootEntry> EntriesFor(string? mapId)
     {
         if (_simEntries is { } simulated)
         {
@@ -245,12 +257,35 @@ public class LootInjectionService(
         return true;
     }
 
-    public static double ChanceFor(double fallback, Dictionary<string, double>? perMap, string mapId)
+    public static double ChanceFor(double fallback, Dictionary<string, double>? perMap, string? mapId)
     {
-        return perMap is not null && perMap.TryGetValue(mapId, out double chance) ? chance : fallback;
+        return perMap is not null && mapId is not null && perMap.TryGetValue(mapId, out double chance) ? chance : fallback;
     }
 
-    private static double ClampChance(double chance) => Math.Clamp(chance, 0.001, MaxChance);
+    private static double ClampChance(double chance) => Math.Clamp(chance, 0.00001, MaxChance);
+
+    private bool IsQuestItem(MongoId tpl) => templateTable.Items.TryGetValue(tpl, out var template) && template.IsQuestItem();
+
+    internal bool Covers(CatalogItem item, MongoId tpl) => item.IsCategory ? AncestorsOf(tpl).Contains(item.Id) : item.Id.Equals(tpl.ToString(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"Never spawn" entries. Quest items always stay, or their quests could not be finished</summary>
+    internal sealed class BlockRules(LootInjectionService owner, List<CatalogItem> blocked)
+    {
+        public bool Any => blocked.Count > 0;
+        public bool Removes(MongoId tpl) => blocked.Any(item => owner.Covers(item, tpl)) && !owner.IsQuestItem(tpl);
+
+        /// <summary>An item blocked by itself is never added back; one inside a blocked category can be, by its own card</summary>
+        public bool Forbids(string tpl) => blocked.Any(item => !item.IsCategory && item.Id.Equals(tpl, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal BlockRules BlocksFor(string? mapId) => new(this, EntriesFor(mapId).Where(entry => entry.Block).Select(entry => catalog.Get(entry.Tpl)!).ToList());
+
+    internal Func<MongoId, double?>? QualityFor(string? mapId, Func<QualitySettings, bool> source)
+    {
+        var cfg = configService.Config;
+        var quality = _simQuality ?? (cfg.Enabled ? cfg.Quality : null);
+        return quality is { Enabled: true } && quality.AllowsMap(mapId) && source(quality) ? QualityMultiplierFor(quality, mapId) : null;
+    }
 
     /// <summary>Flea price, or the handbook price when the flea has none</summary>
     public double PriceOf(MongoId tpl)
@@ -263,27 +298,23 @@ public class LootInjectionService(
     private string? RarityOf(MongoId tpl) => templateTable.Items.TryGetValue(tpl, out var template) ? template.Properties?.RarityPvE : null;
 
     /// <summary>Quest items and excluded keys are pinned, so boosting the rest of a shared spot can't make them rarer</summary>
-    private Func<MongoId, double?> QualityMultiplierFor(QualitySettings quality) => tpl =>
-        (templateTable.Items.TryGetValue(tpl, out var template) && template.IsQuestItem()) || (quality.ExcludeKeys && AncestorsOf(tpl).Contains(KeyCategoryId)) ? null
-        : quality.Basis == QualityBasis.Value ? QualityWeights.ForValue(quality.ValueTiers, PriceOf(tpl))
-        : QualityWeights.ForRarity(quality, RarityOf(tpl));
-
-    private Func<MongoId, double?>? QualityMultiplier(string mapId, bool loose)
+    private Func<MongoId, double?> QualityMultiplierFor(QualitySettings quality, string? mapId)
     {
-        var cfg = configService.Config;
-        var quality = _simQuality ?? (cfg.Enabled ? cfg.Quality : null);
-        if (quality is not { Enabled: true } || !quality.AllowsMap(mapId) || !(loose ? quality.LooseLoot : quality.Containers)) return null;
-        return QualityMultiplierFor(quality);
+        var values = quality.ValuesFor(mapId);
+        return tpl => (templateTable.Items.TryGetValue(tpl, out var template) && template.IsQuestItem()) || (quality.ExcludeKeys && AncestorsOf(tpl).Contains(KeyCategoryId)) ? null
+            : quality.Basis == QualityBasis.Value ? QualityWeights.ForValue(values.ValueTiers, PriceOf(tpl))
+            : QualityWeights.ForRarity(values, RarityOf(tpl));
     }
 
     private List<string> ApplyStatic(string mapId, Dictionary<MongoId, StaticLootDetails> data)
     {
         var entries = EntriesFor(mapId)
-            .Where(e => e.Static.Enabled && ChanceFor(e.Static.ChancePercent, e.Static.MapChances, mapId) > 0)
-            .Select(e => (entry: e, item: catalog.Get(e.Tpl)!, chance: ClampChance(ChanceFor(e.Static.ChancePercent, e.Static.MapChances, mapId) / (Compensate ? StaticRatio(mapId) : 1))))
+            .Where(e => !e.Block && e.Static.Enabled)
+            .Select(e => (entry: e, item: catalog.Get(e.Tpl)!, chance: ChanceFor(e.Static.ChancePercent, e.Static.MapChances, mapId) / (Compensate ? StaticRatio(mapId) : 1)))
             .ToList();
-        var quality = QualityMultiplier(mapId, loose: false);
-        if (entries.Count == 0 && quality is null) return [];
+        var blocks = BlocksFor(mapId);
+        var quality = QualityFor(mapId, q => q.Containers);
+        if (entries.Count == 0 && quality is null && !blocks.Any) return [];
         var counts = new int[entries.Count];
         int boosted = 0;
         foreach (var (containerId, details) in data)
@@ -292,16 +323,30 @@ public class LootInjectionService(
             var pool = details.ItemDistribution.ToList();
             if (pool.Count == 0) continue;
             var requested = new List<KeyValuePair<MongoId, double>>();
+            var never = new List<CatalogItem>();
             for (int i = 0; i < entries.Count; i++)
             {
                 var (entry, item, chance) = entries[i];
-                if (!StaticMatches(entry.Static, containerId, pool, item) || !Fits(containerId, item)) continue;
-                requested.Add(new(new MongoId(item.Id), chance));
+                if (!StaticMatches(entry.Static, containerId, pool, item)) continue;
+                if (chance <= 0) { never.Add(item); counts[i]++; continue; }
+                var fitting = item.Items.Where(member => Fits(containerId, member) && !blocks.Forbids(member.Id)).ToList();
+                if (fitting.Count == 0) continue;
+                requested.AddRange(fitting.Select(member => new KeyValuePair<MongoId, double>(new(member.Id), ClampChance(chance / fitting.Count))));
                 counts[i]++;
             }
-            if (requested.Count == 0 && quality is null) continue;
+            if (requested.Count == 0 && quality is null && never.Count == 0 && !blocks.Any) continue;
             var original = pool.GroupBy(item => item.Tpl).ToDictionary(group => group.Key, group => group.Sum(item => (double)(item.RelativeProbability ?? 0)));
-            if (requested.Count == 0 && original.Values.Sum() <= 0) continue;
+            int before = original.Count;
+            original = original.Where(pair => !Removed(pair.Key, blocks, never)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            bool removed = original.Count < before;
+            if (removed && original.Values.Sum() <= 0)
+            {
+                // Nothing is left to roll, and the server can't draw from an empty pool, so the container rolls zero items
+                details.ItemDistribution = [];
+                details.ItemCountDistribution = [new ItemCountDistribution { Count = 0, RelativeProbability = 1 }];
+                continue;
+            }
+            if (requested.Count == 0 && ((!removed && quality is null) || original.Values.Sum() <= 0)) continue;
             // Quality goes first, so the configured items still get exactly their requested share
             if (quality is not null)
             {
@@ -321,6 +366,16 @@ public class LootInjectionService(
         if (boosted > 0) summary.Add(configService.L($"qualidade em {boosted} tipos de contêiner", $"quality on {boosted} container types"));
         return summary;
     }
+
+    private List<string> ApplyForced(string mapId, StaticContainerDetails data)
+    {
+        var blocks = BlocksFor(mapId);
+        if (blocks.Any) data.StaticForced = data.StaticForced?.Where(forced => !blocks.Removes(forced.ItemTpl)).ToList()!;
+        return [];
+    }
+
+    private bool Removed(MongoId tpl, BlockRules blocks, List<CatalogItem> never) =>
+        blocks.Removes(tpl) || (never.Any(item => Covers(item, tpl)) && !IsQuestItem(tpl));
 
     private static Dictionary<T, double> Percentages<T>(Dictionary<T, double> weights) where T : notnull
     {
@@ -344,6 +399,11 @@ public class LootInjectionService(
 
     private bool Fits(MongoId containerId, CatalogItem item)
     {
+        if (item.Members is { } members)
+        {
+            return members.Any(member => Fits(containerId, member));
+        }
+
         if (!templateTable.Items.TryGetValue(containerId, out var container) || container.Properties?.Grids is null)
         {
             return true;
@@ -364,10 +424,11 @@ public class LootInjectionService(
 
     private List<string> ApplyLoose(string mapId, LooseLoot data)
     {
-        var entries = EntriesFor(mapId).Where(e => (e.Loose.Enabled && ChanceFor(e.Loose.ChancePercent, e.Loose.MapChances, mapId) > 0) || e.Guaranteed).ToList();
-        var quality = QualityMultiplier(mapId, loose: true);
+        var entries = EntriesFor(mapId).Where(e => !e.Block && (e.Loose.Enabled || e.CopiesOn(mapId) > 0)).ToList();
+        var blocks = BlocksFor(mapId);
+        var quality = QualityFor(mapId, q => q.LooseLoot);
         var summary = new List<string>();
-        if ((entries.Count == 0 && quality is null) || data.Spawnpoints is null) return summary;
+        if ((entries.Count == 0 && quality is null && !blocks.Any) || data.Spawnpoints is null) return summary;
         var spawnpoints = data.Spawnpoints.ToList();
         data.Spawnpoints = spawnpoints;
         double ratio = Compensate ? LooseRatio(mapId, LooseBudget.Of(data)) : 1;
@@ -375,28 +436,53 @@ public class LootInjectionService(
         var originals = spawnpoints.Where(sp => sp.Template?.Items is not null && sp.ItemDistribution is not null && sp.Template.IsAlwaysSpawn != true && sp.ItemDistribution.Sum(item => item.RelativeProbability ?? 0) > 0)
             .Select(sp => (sp, parents: sp.Template!.Items!.Where(item => item.ComposedKey is not null).SelectMany(item => AncestorsOf(item.Template)).ToHashSet(StringComparer.OrdinalIgnoreCase)))
             .ToList();
-        foreach (var entry in entries.Where(entry => entry.Guaranteed).GroupBy(entry => entry.Tpl).Select(group => group.First()))
+        foreach (var entry in entries.Where(entry => entry.CopiesOn(mapId) > 0).GroupBy(entry => entry.Tpl).Select(group => group.MaxBy(entry => entry.CopiesOn(mapId))!))
         {
             var item = catalog.Get(entry.Tpl)!;
+            var choices = item.Items.Where(member => !blocks.Forbids(member.Id)).ToArray();
+            if (choices.Length == 0) continue;
             var mode = entry.Loose.Enabled ? entry.Loose.Mode : TargetMode.Similar;
             var categories = TargetCategories(mode, entry.Loose.Categories, item);
             var matching = originals.Where(o => mode == TargetMode.All || o.parents.Overlaps(categories)).ToList();
             if (matching.Count == 0) matching = originals;
-            forced.AddRange(matching.Select((point, i) => BuildForcedSpawnpoint(point.sp, item, i)));
-            summary.Add($"{item.Name} → 1 " + configService.L("garantido", "guaranteed"));
+            int copies = entry.CopiesOn(mapId);
+            for (int copy = 0; copy < copies; copy++)
+            {
+                // Each copy draws from its own share of the spots, so two copies never land on the same one
+                int index = copy;
+                string id = $"customlootpool_guaranteed_{item.Id}" + (copy == 0 ? "" : $"_{copy}");
+                var spots = matching.Count >= copies ? matching.Where((_, i) => i % copies == index).ToList() : matching;
+                forced.AddRange(spots.Select((point, i) => BuildForcedSpawnpoint(point.sp, choices[Random.Shared.Next(choices.Length)], id, i)));
+            }
+            summary.Add($"{item.Name} → {copies} " + configService.L("garantido", "guaranteed"));
         }
         int count = 0;
+        var emptied = new HashSet<Spawnpoint>(ReferenceEqualityComparer.Instance);
+        var sources = entries.Where(entry => entry.Loose.Enabled).Select(entry =>
+        {
+            var item = catalog.Get(entry.Tpl)!;
+            return (entry, item, targets: TargetCategories(entry.Loose.Mode, entry.Loose.Categories, item), chance: ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId));
+        }).ToList();
         foreach (var (sp, parents) in originals)
         {
-            var matching = entries.Where(entry => entry.Loose.Enabled && ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId) > 0
-                && (entry.Loose.Mode == TargetMode.All || parents.Overlaps(TargetCategories(entry.Loose.Mode, entry.Loose.Categories, catalog.Get(entry.Tpl)!))))
-                .GroupBy(entry => entry.Tpl).ToDictionary(group => group.Key, group => ClampChance(group.Max(entry => ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId)) / ratio));
-            if (matching.Count == 0 && quality is null) continue;
+            var here = sources.Where(source => source.entry.Loose.Mode == TargetMode.All || parents.Overlaps(source.targets)).ToList();
+            var never = here.Where(source => source.chance <= 0).Select(source => source.item).ToList();
+            if (here.Count == 0 && quality is null && !blocks.Any) continue;
             var roots = sp.Template!.Items!.Where(item => item.ComposedKey is not null).GroupBy(item => item.ComposedKey!).ToDictionary(group => group.Key, group => group.First());
             var distributions = sp.ItemDistribution!.Where(item => item.ComposedKey?.Key is not null && roots.ContainsKey(item.ComposedKey.Key)).ToList();
             var original = distributions.GroupBy(item => roots[item.ComposedKey!.Key!].Template.ToString())
                 .ToDictionary(group => group.Key, group => group.Sum(item => item.RelativeProbability ?? 0));
             if (original.Values.Sum() <= 0) continue;
+            int before = original.Count;
+            original = original.Where(pair => !Removed(new MongoId(pair.Key), blocks, never)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (original.Count < before)
+            {
+                distributions = distributions.Where(item => original.ContainsKey(roots[item.ComposedKey!.Key!].Template.ToString())).ToList();
+                if (original.Values.Sum() <= 0) { emptied.Add(sp); continue; }
+            }
+            var matching = here.Where(source => source.chance > 0).SelectMany(source => LooseRequests(source.item, source.chance / ratio, original, blocks))
+                .GroupBy(pair => pair.Key).ToDictionary(group => group.Key, group => group.Max(pair => pair.Value));
+            if (matching.Count == 0 && quality is null && original.Count == before) continue;
             if (quality is not null) original = QualityWeights.Apply(original, tpl => quality(new MongoId(tpl)));
             var weights = matching.Count > 0 ? PoolWeights.Calculate(original, matching) : original;
             foreach (var (tpl, chance) in matching)
@@ -418,17 +504,53 @@ public class LootInjectionService(
             sp.ItemDistribution = distributions.Where(item => item.RelativeProbability > 0).ToList();
             count++;
         }
+        if (blocks.Any)
+        {
+            // Spots that always spawn skip the loop above
+            emptied.UnionWith(spawnpoints.Where(sp => sp.Template?.IsAlwaysSpawn == true && !StripBlocked(sp, blocks)));
+            data.SpawnpointsForced = data.SpawnpointsForced?.Where(sp => StripBlocked(sp, blocks)).ToList();
+        }
+        if (emptied.Count > 0) data.Spawnpoints = spawnpoints.Where(sp => !emptied.Contains(sp)).ToList();
         if (forced.Count > 0) data.SpawnpointsForced = (data.SpawnpointsForced ?? []).Concat(forced).ToList();
         if (count > 0) summary.Add($"{count} " + configService.L("pontos de spawn ajustados", "spawn points adjusted") + (quality is null ? "" : configService.L(" (com qualidade)", " (with quality)")));
         return summary;
     }
+
+    /// <summary>A whole category would put hundreds of items in every spot, so each spot gets a few random ones, different every raid</summary>
+    private const int CategoryItemsPerSpot = 3;
+
+    private static IEnumerable<KeyValuePair<string, double>> LooseRequests(CatalogItem item, double chance, Dictionary<string, double> original, BlockRules blocks)
+    {
+        var allowed = item.Items.Where(member => !blocks.Forbids(member.Id)).ToList();
+        var chosen = allowed.Where(member => original.ContainsKey(member.Id)).ToList();
+        int missing = Math.Min(CategoryItemsPerSpot - chosen.Count, allowed.Count - chosen.Count);
+        while (missing > 0)
+        {
+            var pick = allowed[Random.Shared.Next(allowed.Count)];
+            if (chosen.Contains(pick)) continue;
+            chosen.Add(pick);
+            missing--;
+        }
+        return chosen.Select(member => new KeyValuePair<string, double>(member.Id, ClampChance(chance / chosen.Count)));
+    }
+
+    /// <summary>False when the spot has nothing left to spawn</summary>
+    private static bool StripBlocked(Spawnpoint sp, BlockRules blocks)
+    {
+        if (sp.Template?.Items?.ToList() is not { Count: > 0 } items) return true;
+        if (sp.ItemDistribution is null) return !blocks.Removes(items[0].Template);
+        var removed = items.Where(item => item.ComposedKey is not null && blocks.Removes(item.Template)).Select(item => item.ComposedKey!).ToHashSet();
+        if (removed.Count == 0) return true;
+        sp.ItemDistribution = sp.ItemDistribution.Where(item => item.ComposedKey?.Key is not { } key || !removed.Contains(key)).ToList();
+        return sp.ItemDistribution.Any();
+    }
+
     /// <summary>
     /// SPT spawns one forced spawnpoint per template id, drawn among entries sharing that id,
     /// so every candidate spot gets the same id and the item lands on one of them each raid
     /// </summary>
-    private Spawnpoint BuildForcedSpawnpoint(Spawnpoint source, CatalogItem item, int index)
+    private Spawnpoint BuildForcedSpawnpoint(Spawnpoint source, CatalogItem item, string id, int index)
     {
-        string id = $"customlootpool_guaranteed_{item.Id}";
         var template = cloner.Clone(source.Template)!;
         var items = BuildLooseItems(item, id);
         var root = items.First(i => i.ComposedKey == id);
@@ -501,7 +623,7 @@ public class LootInjectionService(
             if (index < 0) { simulationConfig.Entries.Add(ConfigService.Clone(entry)); index = simulationConfig.Entries.Count - 1; }
             var sim = simulationConfig.Entries[index];
             sim.Enabled = true;
-            var tpl = new MongoId(item.Id);
+            var counted = item.Items.Select(member => new MongoId(member.Id)).ToHashSet();
 
             var maps = _maps
                 .Where(m => entry.AllowsMap(m.Key))
@@ -519,7 +641,7 @@ public class LootInjectionService(
                 int missingContainers = 0;
                 int CountLoot(SpawnpointTemplate spawn, string source)
                 {
-                    int count = spawn.Items?.Count(it => it.Template == tpl) ?? 0;
+                    int count = spawn.Items?.Count(it => counted.Contains(it.Template)) ?? 0;
                     if (spatialMap is not null && count > 0)
                     {
                         var position = source == "container" ? containerPositions.Resolve(mapId, spawn.Id, spawn.Position) : spawn.Position;
@@ -661,7 +783,7 @@ public class LootInjectionService(
     public async Task<HeatSample> HeatLocations(LootEntry entry, string mapId)
     {
         await EnsurePoolIndex();
-        if (!_maps.ContainsKey(mapId) || !entry.AllowsMap(mapId) || catalog.Get(entry.Tpl) is not { } item)
+        if (!_maps.ContainsKey(mapId) || entry.Block || !entry.AllowsMap(mapId) || catalog.Get(entry.Tpl) is not { } item)
             return new([]);
         var index = _poolIndex!.Result;
         var points = new List<HeatPoint>();
@@ -673,14 +795,14 @@ public class LootInjectionService(
             foreach (var (container, point) in index.ContainerPositions.GetValueOrDefault(mapId) ?? [])
                 if (allowed.Contains(container)) { Add(point); if (point is null) missingContainers++; }
         }
-        if ((entry.Loose.Enabled && ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId) > 0) || entry.Guaranteed)
+        if ((entry.Loose.Enabled && ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId) > 0) || entry.CopiesOn(mapId) > 0)
         {
             var positions = index.LoosePositions.GetValueOrDefault(mapId) ?? [];
             var targets = TargetCategories(entry.Loose.Enabled ? entry.Loose.Mode : TargetMode.Similar, entry.Loose.Categories, item);
             var matching = entry.Loose.Enabled && entry.Loose.Mode == TargetMode.All
                 ? positions.Keys.ToHashSet()
                 : SpotsForCategories(index, mapId, targets);
-            if (entry.Guaranteed && !matching.Any(positions.ContainsKey)) matching = positions.Keys.ToHashSet();
+            if (entry.CopiesOn(mapId) > 0 && !matching.Any(positions.ContainsKey)) matching = positions.Keys.ToHashSet();
             foreach (int id in matching) if (positions.TryGetValue(id, out var point)) Add(point);
         }
         return new(points, missing, missingContainers);
@@ -740,7 +862,7 @@ public class LootInjectionService(
     public List<ItemWarning> GetItemWarnings(string tplId)
     {
         var warnings = new List<ItemWarning>();
-        if (catalog.Get(tplId) is null)
+        if (catalog.Get(tplId) is not { IsCategory: false })
         {
             return warnings;
         }
@@ -1052,7 +1174,6 @@ public class LootInjectionService(
         }
 
         var index = _poolIndex!.Result;
-        var multiplier = QualityMultiplierFor(quality);
         int tierCount = quality.Basis == QualityBasis.Value ? quality.ValueTiers.Count : 4;
         int TierOf(MongoId tpl) => quality.Basis == QualityBasis.Value
             ? QualityWeights.ValueTierOf(quality.ValueTiers, PriceOf(tpl))
@@ -1069,6 +1190,8 @@ public class LootInjectionService(
                 continue;
             }
 
+            // Columns use the shared tiers, so maps with their own tiers stay comparable
+            var multiplier = QualityMultiplierFor(quality, mapId);
             var before = new double[tierCount];
             var after = new double[tierCount];
             double valueBefore = 0, valueAfter = 0;

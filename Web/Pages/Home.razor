@@ -80,7 +80,7 @@
                             @onclick="() => SetCompensate(false)">
                         <span class="clp-lol-radio"></span>
                         <span class="clp-lol-option-copy">
-                            <strong>@LotsOfLoot ? T("Crescer junto com o Lots of Loot", "Grow with Lots of Loot") : T("Crescer junto com os multiplicadores", "Grow with the multipliers")</strong>
+                            <strong>@(LotsOfLoot ? T("Crescer junto com o Lots of Loot", "Grow with Lots of Loot") : T("Crescer junto com os multiplicadores", "Grow with the multipliers"))</strong>
                             <span>@T("O item fica mais comum, como todo o resto do loot. A % que você digita é usada do jeito que está.",
                                      "Your item becomes more common, like the rest of the loot. The % you type is used as is.")</span>
                         </span>
@@ -125,7 +125,7 @@
                     <MudIcon Icon="@Icons.Material.Filled.AddCircle" Class="clp-accent-icon" />
                     <div>
                         <MudText Typo="Typo.h6">@T("Adicionar item", "Add item")</MudText>
-                        <MudText Typo="Typo.body2" Class="spt-muted">@T("Cole o ID do item (ex.: ", "Paste the item ID (e.g. ")<span class="spt-mono">6740987b89d5e1ddc603f4f0</span>@T(") ou digite o nome.", ") or type its name.")</MudText>
+                        <MudText Typo="Typo.body2" Class="spt-muted">@T("Cole o ID do item (ex.: ", "Paste the item ID (e.g. ")<span class="spt-mono">6740987b89d5e1ddc603f4f0</span>@T(") ou digite o nome. Categorias inteiras tamb\u00e9m aparecem na busca.", ") or type its name. Whole categories show up in the search too.")</MudText>
                     </div>
                 </div>
                 <MudAutocomplete T="CatalogItem"
@@ -148,7 +148,7 @@
                             <img class="clp-option-img" src="@item.IconUrl" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />
                             <div class="clp-option-copy">
                                 <span class="clp-option-name">@item.Name @if (!string.IsNullOrEmpty(item.ShortName)) { <em>(@item.ShortName)</em> }</span>
-                                <span class="clp-option-meta">@item.ParentName · <span class="spt-mono">@item.Id</span></span>
+                                <span class="clp-option-meta">@(item.IsCategory ? T($"Categoria inteira · {item.Members!.Count} itens", $"Whole category · {item.Members!.Count} items") : item.ParentName) · <span class="spt-mono">@item.Id</span></span>
                             </div>
                             @if (working.Entries.Any(e => e.Tpl.Equals(item.Id, StringComparison.OrdinalIgnoreCase)))
                             {
@@ -188,6 +188,7 @@
                         </button>
                     }
                 </div>
+                <ProfileBar Current="@working" Dirty="@IsDirty" OnUse="UseProfile" Pt="@IsPt" />
                 <div class="clp-share-actions">
                     <button type="button" class="clp-btn" disabled="@(working.Entries.Count == 0)" @onclick="() => OpenShare(export: true)">
                         <MudIcon Icon="@Icons.Material.Filled.Upload" Size="Size.Small" /> @T("Exportar", "Export")
@@ -282,7 +283,11 @@
                 <MudPaper Elevation="0" Class="@($"clp-card spt-panel {(e.Enabled ? "" : "clp-card-off")} {(isCollapsed ? "clp-card-collapsed" : "")} {(swapping.Contains(e) ? "clp-card-swapping" : "")}")" @key="e">
                     <div class="clp-card-head">
                         <button type="button" class="clp-img-box" title="@(isCollapsed ? T("Expandir", "Expand") : T("Recolher", "Collapse"))" @onclick="() => ToggleCollapsed(e)">
-                            @if (item is not null)
+                            @if (item is { IsCategory: true })
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Category" Size="Size.Large" />
+                            }
+                            else if (item is not null)
                             {
                                 <img src="@item.ImageUrl" alt="@item.Name" loading="lazy"
                                      onerror="this.onerror=null;this.src='https://assets.tarkov.dev/@(item.Id)-icon.webp'" />
@@ -321,7 +326,7 @@
                                                 <img class="clp-option-img" src="@option.IconUrl" alt="" loading="lazy" onerror="this.style.visibility='hidden'" />
                                                 <div class="clp-option-copy">
                                                     <span class="clp-option-name">@option.Name @if (!string.IsNullOrEmpty(option.ShortName)) { <em>(@option.ShortName)</em> }</span>
-                                                    <span class="clp-option-meta">@option.ParentName · <span class="spt-mono">@option.Id</span></span>
+                                                    <span class="clp-option-meta">@(option.IsCategory ? T($"Categoria inteira · {option.Members!.Count} itens", $"Whole category · {option.Members!.Count} items") : option.ParentName) · <span class="spt-mono">@option.Id</span></span>
                                                 </div>
                                                 @if (option.Id.Equals(e.Tpl, StringComparison.OrdinalIgnoreCase))
                                                 {
@@ -355,7 +360,7 @@
                             }
                             @if (item is not null)
                             {
-                                <span class="clp-meta">@item.ParentName · @(item.Width)x@(item.Height)</span>
+                                <span class="clp-meta">@(item.IsCategory ? e.Block ? T($"Categoria inteira · {item.Members!.Count} itens", $"Whole category · {item.Members!.Count} items") : T($"Categoria inteira · {item.Members!.Count} itens dividem a chance", $"Whole category · {item.Members!.Count} items share the chance") : $"{item.ParentName} · {item.Width}x{item.Height}")</span>
                             }
                             else
                             {
@@ -416,6 +421,19 @@
                                 <MapPicker Maps="@AllMaps" Value="@e.Maps" ValueChanged="@(v => e.Maps = v)" Pt="@IsPt" />
                             </div>
                             <div class="clp-row">
+                                <span class="clp-row-label"><MudIcon Icon="@Icons.Material.Filled.Block" Size="Size.Small" /> @T("Bloquear", "Block")</span>
+                                <div class="clp-guarantee">
+                                    <MudSwitch T="bool" Value="@e.Block" ValueChanged="@(v => e.Block = v)" Color="Color.Error" Size="Size.Small" Label="@T("Nunca spawnar", "Never spawn")" />
+                                    <span class="clp-help">@T("Tira o item de cont\u00eaineres, loot solto, bots e airdrops nos mapas acima. N\u00e3o afeta itens de quest, o equipamento dos bots nem recompensas.", "Removes it from containers, loose loot, bots and airdrops on the maps above. Quest items, bot gear and rewards are not affected.")
+                                        @if (item is { IsCategory: true }) { @T(" Um card pr\u00f3prio para um item da categoria ainda funciona.", " A separate card for one item of the category still works.") }</span>
+                                </div>
+                            </div>
+                            @if (!e.Block)
+                            {
+                                <MapCopy Maps="@EntryMaps(e)" Pt="@IsPt" OnCopy="@(copy => e.CopyMapValues(copy.From, copy.To))"
+                                         Help="@T("Copia todos os valores por mapa deste item: chances e c\u00f3pias garantidas.", "Copies all of this item's per-map values: chances and guaranteed copies.")" />
+                            }
+                            <div class="clp-row">
                                 <span class="clp-row-label"><MudIcon Icon="@Icons.Material.Filled.Event" Size="Size.Small" /> @T("Quando", "When")</span>
                                 <div class="clp-when">
                                     <Segmented TValue="ScheduleMode" Options="@ScheduleOptions" Value="@e.Schedule.Mode" ValueChanged="@(v => e.Schedule.Mode = v)" />
@@ -440,16 +458,17 @@
                                     }
                                 </div>
                             </div>
-                            <div class="clp-row">
-                                <span class="clp-row-label"><MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" /> @T("Garantia", "Guarantee")</span>
-                                <div class="clp-guarantee">
-                                    <MudSwitch T="bool" Value="@e.Guaranteed" ValueChanged="@(v => e.Guaranteed = v)" Color="Color.Warning" Size="Size.Small"
-                                               Label="@T("Pelo menos 1 por raid", "At least 1 per raid")" />
-                                    <span class="clp-help">@T("Coloca 1 cópia extra em um ponto de loot solto aleatório a cada raid (os mesmos pontos do Loot solto).", "Places 1 extra copy at a random loose loot spot every raid (the same spots as Loose loot).")</span>
+                            @if (!e.Block)
+                            {
+                                <div class="clp-row">
+                                    <span class="clp-row-label"><MudIcon Icon="@Icons.Material.Filled.Verified" Size="Size.Small" /> @T("Garantia", "Guarantee")</span>
+                                    <GuaranteeInput Entry="@e" Maps="@EntryMaps(e)" OnChanged="StateHasChanged" Pt="@IsPt" />
                                 </div>
-                            </div>
+                            }
                         </div>
 
+                        @if (!e.Block)
+                        {
                         <div class="clp-tabs" role="tablist">
                             @foreach (var (key, icon, label, on, chance) in SourceTabs(e))
                             {
@@ -494,7 +513,7 @@
                                         <div class="clp-block-col">
                                             <span class="clp-field-label">@T("Chance", "Chance")</span>
                                             <ChanceInput Value="@e.Static.ChancePercent" ValueChanged="@(v => e.Static.ChancePercent = v)" Disabled="@(!e.Static.Enabled)" Note="@ChanceNote(e, loose: false)" Pt="@IsPt"
-                                                         Rarities="@Rarities(e, loose: false)" Maps="@EntryMaps(e)" MapChances="@e.Static.MapChances"
+                                                         Rarities="@Rarities(e, loose: false)" Maps="@EntryMaps(e)" MapChances="@e.Static.MapChances" MapChancesChanged="StateHasChanged"
                                                          Help="@T("Chance de cada item sorteado dentro do contêiner ser este.", "Chance that each item rolled inside the container is this one.")" />
                                         </div>
                                     </div>
@@ -523,7 +542,7 @@
                                         <div class="clp-block-col">
                                             <span class="clp-field-label">@T("Chance", "Chance")</span>
                                             <ChanceInput Value="@e.Loose.ChancePercent" ValueChanged="@(v => e.Loose.ChancePercent = v)" Disabled="@(!e.Loose.Enabled)" Note="@ChanceNote(e, loose: true)" Pt="@IsPt"
-                                                         Rarities="@Rarities(e, loose: true)" Maps="@EntryMaps(e)" MapChances="@e.Loose.MapChances"
+                                                         Rarities="@Rarities(e, loose: true)" Maps="@EntryMaps(e)" MapChances="@e.Loose.MapChances" MapChancesChanged="StateHasChanged"
                                                          Help="@T("Quando um desses pontos spawna, chance de ser este item.", "When one of these spots spawns, chance it is this item.")" />
                                         </div>
                                     </div>
@@ -554,8 +573,24 @@
                                         </div>
                                         <div class="clp-block-col">
                                             <span class="clp-field-label">@T("Chance", "Chance")</span>
+                                            <MudSwitch T="bool" Value="@e.Bots.SeparateChances" ValueChanged="@(v => SetSeparate(e.Bots, v))" Color="Color.Warning" Size="Size.Small" Disabled="@(!e.Bots.Enabled)"
+                                                       Label="@T("Chance diferente por tipo de bot", "Different chance per bot type")" />
+                                            @if (e.Bots.SeparateChances)
+                                            {
+                                                @foreach (var kind in Enum.GetValues<BotKind>())
+                                                {
+                                                    var chance = e.Bots.SettingsOf(kind);
+                                                    <span class="clp-field-label">@(kind switch { BotKind.Scav => "Scavs", BotKind.Pmc => "PMCs", _ => T("Bosses e guardas", "Bosses and guards") })</span>
+                                                    <ChanceInput @key="kind" Value="@chance.ChancePercent" ValueChanged="@(v => chance.ChancePercent = v)" Disabled="@(!e.Bots.Enabled || !e.Bots.Allows(kind))" Pt="@IsPt"
+                                                                 Maps="@EntryMaps(e)" MapChances="@chance.MapChances" MapChancesChanged="StateHasChanged" />
+                                                }
+                                            }
+                                            else
+                                            {
                                             <ChanceInput Value="@e.Bots.ChancePercent" ValueChanged="@(v => e.Bots.ChancePercent = v)" Disabled="@(!e.Bots.Enabled)" Pt="@IsPt"
+                                                         Maps="@EntryMaps(e)" MapChances="@e.Bots.MapChances" MapChancesChanged="StateHasChanged"
                                                          Help="@T("Chance de cada item sorteado nesses lugares ser este. Um bot costuma ter de 2 a 10 itens nesses lugares.", "Chance that each item rolled into those places is this one. A bot usually gets 2 to 10 items there.")" />
+                                            }
                                         </div>
                                     </div>
                                 </section>
@@ -584,6 +619,7 @@
                                         <div class="clp-block-col">
                                             <span class="clp-field-label">@T("Chance por airdrop", "Chance per airdrop")</span>
                                             <ChanceInput Value="@e.Airdrops.ChancePercent" ValueChanged="@(v => e.Airdrops.ChancePercent = v)" Disabled="@(!e.Airdrops.Enabled)" Pt="@IsPt" Max="100"
+                                                         Maps="@EntryMaps(e)" MapChances="@e.Airdrops.MapChances" MapChancesChanged="StateHasChanged"
                                                          Help="@T("100% = toda caixa dos tipos permitidos traz 1 deste item.", "100% = every allowed airdrop crate brings 1 of this item.")" />
                                         </div>
                                     </div>
@@ -591,6 +627,10 @@
                                 break;
                         }
 
+                        }
+
+                        @if (!e.Block)
+                        {
                         <div class="clp-reach">
                             <div class="clp-reach-buttons">
                                 <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Map" Disabled="@(item is null)" OnClick="() => OpenHeatmap(e)">Loot Atlas</MudButton>
@@ -668,6 +708,7 @@
                                 </div>
                             }
                         </div>
+                        }
                     }
                 </MudPaper>
             }
@@ -864,25 +905,56 @@
         return values.Count == 0 ? Pct(main) : PercentRange(values);
     }
 
+    private string BotChanceText(BotLootSettings bots, List<string> maps)
+    {
+        if (!bots.SeparateChances) return ChanceText(bots.ChancePercent, bots.MapChances, maps);
+        var values = Enum.GetValues<BotKind>().Where(bots.Allows).Select(bots.SettingsOf)
+            .SelectMany(chance => maps.Select(map => LootInjectionService.ChanceFor(chance.ChancePercent, chance.MapChances, map))).ToList();
+        return values.Count == 0 ? T("nenhum", "none") : PercentRange(values);
+    }
+
+    /// <summary>The separate chances start from the shared one the first time</summary>
+    private static void SetSeparate(BotLootSettings bots, bool separate)
+    {
+        bots.SeparateChances = separate;
+        if (!separate) return;
+        foreach (var chance in Enum.GetValues<BotKind>().Select(bots.SettingsOf))
+        {
+            if (chance.ChancePercent != new ChanceSettings().ChancePercent || chance.MapChances.Count > 0) return;
+        }
+        foreach (var chance in Enum.GetValues<BotKind>().Select(bots.SettingsOf))
+        {
+            chance.ChancePercent = bots.ChancePercent;
+            foreach (var (map, value) in bots.MapChances) chance.MapChances[map] = value;
+        }
+    }
+
     private IEnumerable<(string Key, string Icon, string Label, bool On, string Chance)> SourceTabs(LootEntry e)
     {
         var maps = EntryMaps(e);
         yield return ("static", Icons.Material.Filled.Inventory, T("Contêineres", "Containers"), e.Static.Enabled, ChanceText(e.Static.ChancePercent, e.Static.MapChances, maps));
         yield return ("loose", Icons.Material.Filled.Place, T("Chão", "Loose loot"), e.Loose.Enabled, ChanceText(e.Loose.ChancePercent, e.Loose.MapChances, maps));
-        yield return ("bots", Icons.Material.Filled.SmartToy, T("Bots", "Bots"), e.Bots.Enabled, Pct(e.Bots.ChancePercent));
-        yield return ("airdrops", Icons.Material.Filled.FlightLand, T("Airdrops", "Airdrops"), e.Airdrops.Enabled, Pct(e.Airdrops.ChancePercent));
+        yield return ("bots", Icons.Material.Filled.SmartToy, T("Bots", "Bots"), e.Bots.Enabled, BotChanceText(e.Bots, maps));
+        yield return ("airdrops", Icons.Material.Filled.FlightLand, T("Airdrops", "Airdrops"), e.Airdrops.Enabled, ChanceText(e.Airdrops.ChancePercent, e.Airdrops.MapChances, maps));
     }
 
     private IEnumerable<(string Icon, string Text, bool On)> Summary(LootEntry e)
     {
-        foreach (var (_, icon, label, on, chance) in SourceTabs(e).Where(t => t.On))
+        if (e.Block)
+        {
+            yield return (Icons.Material.Filled.Block, T("Nunca spawna", "Never spawns"), true);
+        }
+
+        foreach (var (_, icon, label, on, chance) in SourceTabs(e).Where(t => t.On && !e.Block))
         {
             yield return (icon, $"{label} {chance}", true);
         }
 
-        if (e.Guaranteed)
+        if (e.Guaranteed && !e.Block)
         {
-            yield return (Icons.Material.Filled.Verified, T("1 garantido por raid", "1 guaranteed per raid"), true);
+            var copies = EntryMaps(e).Select(e.CopiesOn).DefaultIfEmpty(e.GuaranteedCount).ToList();
+            string amount = copies.Min() == copies.Max() ? $"{copies.Min()}" : $"{copies.Min()} {T("a", "to")} {copies.Max()}";
+            yield return (Icons.Material.Filled.Verified, T($"{amount} garantido(s) por raid", $"{amount} guaranteed per raid"), true);
         }
 
         yield return (Icons.Material.Filled.Map, e.Maps.Count == 0 ? T("Todos os mapas", "All maps") : e.Maps.Count <= 2 ? string.Join(", ", e.Maps.Select(MapName)) : T($"{e.Maps.Count} mapas", $"{e.Maps.Count} maps"), true);
@@ -1367,6 +1439,20 @@
         {
             Snackbar.Add(T("Erro ao salvar: ", "Failed to save: ") + ex.Message, Severity.Error);
         }
+    }
+
+    private void UseProfile(LootPoolConfig profile)
+    {
+        profile.Language = working.Language;
+        profile.Debug = working.Debug;
+        working = profile;
+        previews.Clear();
+        sims.Clear();
+        tabs.Clear();
+        swapping.Clear();
+        freshCopies.Clear();
+        collapsed.Clear();
+        Save();
     }
 
     private async Task LoadPreview(LootEntry entry)

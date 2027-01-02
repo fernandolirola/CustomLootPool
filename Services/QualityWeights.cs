@@ -26,7 +26,7 @@ internal static class QualityWeights
         _ => 3,
     };
 
-    internal static double ForRarity(QualitySettings quality, string? rarity) => RarityTierOf(rarity) switch
+    internal static double ForRarity(QualityValues quality, string? rarity) => RarityTierOf(rarity) switch
     {
         0 => quality.CommonMultiplier,
         1 => quality.RareMultiplier,

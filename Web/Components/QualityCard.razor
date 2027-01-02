@@ -44,55 +44,97 @@
             }
         </div>
 
-        <div class="clp-quality-tiers">
-            @if (Quality.Basis == QualityBasis.Value)
+        <MudText Typo="Typo.subtitle2" Class="clp-lol-question">@T("Valores para", "Values for")</MudText>
+        <div class="clp-maps" role="group">
+            <button type="button" class="@($"clp-map {(EditedMap is null ? "clp-map-on" : "")}")" aria-pressed="@(EditedMap is null)" @onclick="() => selectedMap = null">
+                @T("Valores gerais", "Shared values")
+            </button>
+            @foreach (var map in QualityMaps)
             {
-                @for (int i = 0; i < Quality.ValueTiers.Count; i++)
-                {
-                    var tier = Quality.ValueTiers[i];
-                    var first = i == 0;
-                    <div class="clp-quality-tier">
-                        <span class="clp-field-label">@TierLabel(i)</span>
-                        <MudNumericField T="int" Value="@tier.From" ValueChanged="@(v => Change(() => tier.From = Math.Max(1, v)))" Disabled="@first"
-                                         Min="0" Step="5000" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="@T("a partir de ₽", "from ₽")"
-                                         HideSpinButtons="true" Class="clp-quality-from" />
-                        <MudNumericField T="double" Value="@tier.Multiplier" ValueChanged="@(v => Change(() => tier.Multiplier = Math.Clamp(v, 0, 10)))"
-                                         Min="0" Max="10" Step="0.5" Converter="@DecimalInput.Converter" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
-                                         HideSpinButtons="true" Class="clp-quality-mult" />
-                        @if (!first)
-                        {
-                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@T("Remover faixa", "Remove tier")"
-                                           OnClick="@(() => Change(() => Quality.ValueTiers.Remove(tier)))" />
-                        }
-                    </div>
-                }
-                @if (Quality.ValueTiers.Count < 6)
-                {
-                    <button type="button" class="clp-link" @onclick="AddTier">
-                        <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" /> @T("Adicionar faixa", "Add tier")
-                    </button>
-                }
+                <button type="button" class="@($"clp-map {(EditedMap == map ? "clp-map-on" : "")}")" aria-pressed="@(EditedMap == map)" @onclick="() => selectedMap = map">
+                    @if (Quality.OverrideKey(map) is not null)
+                    {
+                        <MudIcon Icon="@Icons.Material.Filled.Tune" Size="Size.Small" />
+                    }
+                    @ItemCatalogService.MapName(map, Pt)
+                </button>
             }
-            else
-            {
-                @foreach (var (label, get, set) in RarityFields())
-                {
-                    <div class="clp-quality-tier">
-                        <span class="clp-field-label">@label</span>
-                        <MudNumericField T="double" Value="@get()" ValueChanged="@(v => Change(() => set(Math.Clamp(v, 0, 10))))"
-                                         Min="0" Max="10" Step="0.5" Converter="@DecimalInput.Converter" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
-                                         HideSpinButtons="true" Class="clp-quality-mult" />
-                    </div>
-                }
-            }
-            <span class="clp-help">@T("×1 deixa como no jogo, ×2 dobra a chance da faixa, ×0,5 corta pela metade e ×0 tira a faixa do loot.", "×1 keeps vanilla, ×2 doubles the tier's chance, ×0.5 halves it and ×0 removes the tier from the loot.")</span>
         </div>
+        @if (EditedMap is null)
+        {
+            <span class="clp-help">@T("Valem para todo mapa sem valores pr\u00f3prios. Escolha um mapa para dar valores diferentes a ele.", "Used on every map without its own values. Pick a map to give it different ones.")</span>
+        }
+        else if (Quality.OverrideKey(EditedMap) is null)
+        {
+            <span class="clp-help">@T($"{ItemCatalogService.MapName(EditedMap, Pt)} usa os valores gerais.", $"{ItemCatalogService.MapName(EditedMap, Pt)} uses the shared values.")</span>
+            <button type="button" class="clp-link" @onclick="AddOverride">
+                <MudIcon Icon="@Icons.Material.Filled.Tune" Size="Size.Small" /> @T("Usar valores diferentes neste mapa", "Use different values on this map")
+            </button>
+        }
+        else
+        {
+            <button type="button" class="clp-link" @onclick="RemoveOverride">
+                <MudIcon Icon="@Icons.Material.Filled.Undo" Size="Size.Small" /> @T("Voltar aos valores gerais", "Go back to the shared values")
+            </button>
+        }
+
+        <MapCopy Maps="@QualityMaps.ToList()" Shared="@T("Valores gerais", "Shared values")" Pt="@Pt" OnCopy="@(copy => Change(() => Quality.CopyMapValues(copy.From, copy.To)))"
+                 Help="@T("Os mapas marcados passam a usar os mesmos valores.", "The selected maps will use the same values.")" />
+
+        @if (EditedMap is null || Quality.OverrideKey(EditedMap) is not null)
+        {
+            <div class="clp-quality-tiers">
+                @if (Quality.Basis == QualityBasis.Value)
+                {
+                    @for (int i = 0; i < Values.ValueTiers.Count; i++)
+                    {
+                        var tier = Values.ValueTiers[i];
+                        var first = i == 0;
+                        <div class="clp-quality-tier">
+                            <span class="clp-field-label">@TierLabel(i, Values.ValueTiers)</span>
+                            <MudNumericField T="int" Value="@tier.From" ValueChanged="@(v => Change(() => tier.From = Math.Max(1, v)))" Disabled="@first"
+                                             Min="0" Step="5000" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="@T("a partir de ₽", "from ₽")"
+                                             HideSpinButtons="true" Class="clp-quality-from" />
+                            <MudNumericField T="double" Value="@tier.Multiplier" ValueChanged="@(v => Change(() => tier.Multiplier = Math.Clamp(v, 0, 10)))"
+                                             Min="0" Max="10" Step="0.5" Converter="@DecimalInput.Converter" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
+                                             HideSpinButtons="true" Class="clp-quality-mult" />
+                            @if (!first)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@T("Remover faixa", "Remove tier")"
+                                               OnClick="@(() => Change(() => Values.ValueTiers.Remove(tier)))" />
+                            }
+                        </div>
+                    }
+                    @if (Values.ValueTiers.Count < 6)
+                    {
+                        <button type="button" class="clp-link" @onclick="AddTier">
+                            <MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" /> @T("Adicionar faixa", "Add tier")
+                        </button>
+                    }
+                }
+                else
+                {
+                    @foreach (var (label, get, set) in RarityFields())
+                    {
+                        <div class="clp-quality-tier">
+                            <span class="clp-field-label">@label</span>
+                            <MudNumericField T="double" Value="@get()" ValueChanged="@(v => Change(() => set(Math.Clamp(v, 0, 10))))"
+                                             Min="0" Max="10" Step="0.5" Converter="@DecimalInput.Converter" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
+                                             HideSpinButtons="true" Class="clp-quality-mult" />
+                        </div>
+                    }
+                }
+                <span class="clp-help">@T("×1 deixa como no jogo, ×2 dobra a chance da faixa, ×0,5 corta pela metade e ×0 tira a faixa do loot.", "×1 keeps vanilla, ×2 doubles the tier's chance, ×0.5 halves it and ×0 removes the tier from the loot.")</span>
+            </div>
+        }
 
         <div class="clp-row">
             <span class="clp-row-label"><MudIcon Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" /> @T("Onde", "Where")</span>
             <div class="clp-quality-checks">
                 <MudCheckBox T="bool" Value="@Quality.Containers" ValueChanged="@(v => Change(() => Quality.Containers = v))" Color="Color.Warning" Label="@T("Contêineres", "Containers")" />
                 <MudCheckBox T="bool" Value="@Quality.LooseLoot" ValueChanged="@(v => Change(() => Quality.LooseLoot = v))" Color="Color.Warning" Label="@T("Loot solto", "Loose loot")" />
+                <MudCheckBox T="bool" Value="@Quality.Bots" ValueChanged="@(v => Change(() => Quality.Bots = v))" Color="Color.Warning" Label="Bots" />
+                <MudCheckBox T="bool" Value="@Quality.Airdrops" ValueChanged="@(v => Change(() => Quality.Airdrops = v))" Color="Color.Warning" Label="Airdrops" />
                 <MudCheckBox T="bool" Value="@Quality.ExcludeKeys" ValueChanged="@(v => Change(() => Quality.ExcludeKeys = v))" Color="Color.Warning" Label="@T("Não mexer em chaves e keycards", "Leave keys and keycards alone")" />
             </div>
         </div>
@@ -102,6 +144,11 @@
         </div>
         <span class="clp-help">@T("No loot solto, o reforço só troca itens dentro de cada ponto de spawn. Itens maiores às vezes não cabem no contêiner e o jogo sorteia outro.",
                                  "In loose loot, the boost only reweights items within each spawn spot. Bigger items sometimes don't fit a container and the game rolls another one.")</span>
+        @if (Quality.Bots || Quality.Airdrops)
+        {
+            <span class="clp-help">@T("Nos bots, vale para mochila, bolsos e colete, n\u00e3o para o equipamento. Nos airdrops, cada item \u00e9 sorteado de novo entre 6 rolagens extras, ent\u00e3o multiplicadores altos pesam menos. A caixa t\u00e9cnica n\u00e3o muda. A pr\u00e9via abaixo n\u00e3o inclui bots nem airdrops.",
+                                     "On bots it covers backpacks, pockets and vests, not their gear. In airdrops each item is picked again among 6 extra rolls, so high multipliers weigh less. The technical crate does not change. The preview below leaves out bots and airdrops.")</span>
+        }
 
         <div class="clp-lol-footer">
             <button type="button" class="clp-similar-toggle clp-lol-details" @onclick="() => showPreview = !showPreview">
@@ -131,7 +178,7 @@
                                 <th>@T("Valor médio por item", "Average value per item")</th>
                                 @for (int i = 0; i < rows[0].Tiers.Count; i++)
                                 {
-                                    <th>@TierLabel(i)</th>
+                                    <th>@TierLabel(i, Quality.ValueTiers)</th>
                                 }
                             </tr>
                         </thead>
@@ -168,6 +215,18 @@
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool expanded;
+    private string? selectedMap;
+
+    private IEnumerable<string> QualityMaps => Maps.Where(Quality.AllowsMap);
+
+    private string? EditedMap => selectedMap is not null && QualityMaps.Contains(selectedMap) ? selectedMap : null;
+
+    private QualityValues Values => EditedMap is { } map ? Quality.ValuesFor(map) : Quality;
+
+    private Task AddOverride() => EditedMap is not { } map ? Task.CompletedTask : Change(() => Quality.MapOverrides[map] = Quality.Copy());
+
+    private Task RemoveOverride() => EditedMap is { } map && Quality.OverrideKey(map) is { } key ? Change(() => Quality.MapOverrides.Remove(key)) : Task.CompletedTask;
+
     private bool showPreview;
     private string? previewKey;
     private List<QualityPreviewRow>? previewRows;
@@ -177,36 +236,35 @@
     private async Task Change(Action change)
     {
         change();
-        Quality.ValueTiers = Quality.ValueTiers.OrderBy(tier => tier.From).ToList();
+        var tiers = Values.ValueTiers = Values.ValueTiers.OrderBy(tier => tier.From).ToList();
         // Two tiers on the same price would fail validation on save
-        for (int i = 1; i < Quality.ValueTiers.Count; i++)
+        for (int i = 1; i < tiers.Count; i++)
         {
-            Quality.ValueTiers[i].From = Math.Max(Quality.ValueTiers[i].From, Quality.ValueTiers[i - 1].From + 1);
+            tiers[i].From = Math.Max(tiers[i].From, tiers[i - 1].From + 1);
         }
         await OnChanged.InvokeAsync();
     }
 
     private Task AddTier()
     {
-        int next = Quality.ValueTiers.Max(tier => tier.From) * 2;
-        return Change(() => Quality.ValueTiers.Add(new ValueTier { From = Math.Max(10000, next), Multiplier = 1 }));
+        int next = Values.ValueTiers.Max(tier => tier.From) * 2;
+        return Change(() => Values.ValueTiers.Add(new ValueTier { From = Math.Max(10000, next), Multiplier = 1 }));
     }
 
     private IEnumerable<(string Label, Func<double> Get, Action<double> Set)> RarityFields() =>
     [
-        ("Common", () => Quality.CommonMultiplier, v => Quality.CommonMultiplier = v),
-        ("Rare", () => Quality.RareMultiplier, v => Quality.RareMultiplier = v),
-        ("Superrare", () => Quality.SuperrareMultiplier, v => Quality.SuperrareMultiplier = v),
+        ("Common", () => Values.CommonMultiplier, v => Values.CommonMultiplier = v),
+        ("Rare", () => Values.RareMultiplier, v => Values.RareMultiplier = v),
+        ("Superrare", () => Values.SuperrareMultiplier, v => Values.SuperrareMultiplier = v),
     ];
 
-    private string TierLabel(int index)
+    private string TierLabel(int index, List<ValueTier> tiers)
     {
         if (Quality.Basis == QualityBasis.Rarity)
         {
             return index switch { 0 => "Common", 1 => "Rare", 2 => "Superrare", _ => T("Sem raridade", "No rarity") };
         }
 
-        var tiers = Quality.ValueTiers;
         if (index >= tiers.Count) return "";
         return index == tiers.Count - 1
             ? $"≥ {Short(tiers[index].From)}"

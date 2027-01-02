@@ -1,0 +1,63 @@
+@namespace CustomLootPool.Web.Components
+
+<button type="button" class="clp-link" @onclick="() => open = !open">
+    <MudIcon Icon="@Icons.Material.Filled.ContentCopy" Size="Size.Small" /> @T("Copiar valores de um mapa para outros", "Copy one map's values to others")
+</button>
+@if (open)
+{
+    <div class="clp-mapcopy">
+        <label>@T("De", "From")
+            <select @bind="from">
+                @if (Shared is not null)
+                {
+                    <option value="">@Shared</option>
+                }
+                else
+                {
+                    <option value="" disabled>@T("Escolha um mapa", "Pick a map")</option>
+                }
+                @foreach (var map in Maps)
+                {
+                    <option value="@map">@ItemCatalogService.MapName(map, Pt)</option>
+                }
+            </select>
+        </label>
+        <div class="clp-maps" role="group">
+            @foreach (var map in Maps.Where(map => map != from))
+            {
+                var on = targets.Contains(map);
+                <button type="button" class="@($"clp-map {(on ? "clp-map-on" : "")}")" aria-pressed="@on" @onclick="() => Toggle(map)">@ItemCatalogService.MapName(map, Pt)</button>
+            }
+        </div>
+        <button type="button" class="clp-btn clp-btn-primary" disabled="@(Chosen.Count == 0 || (from == "" && Shared is null))" @onclick="Copy">@T("Copiar", "Copy")</button>
+        <span class="clp-help">@Help</span>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<string> Maps { get; set; } = [];
+    [Parameter] public EventCallback<(string From, List<string> To)> OnCopy { get; set; }
+    [Parameter] public string? Shared { get; set; }
+    [Parameter] public string? Help { get; set; }
+    [Parameter] public bool Pt { get; set; }
+
+    private bool open;
+    private string from = "";
+    private readonly HashSet<string> targets = [];
+
+    private List<string> Chosen => Maps.Where(map => map != from && targets.Contains(map)).ToList();
+
+    private string T(string pt, string en) => Pt ? pt : en;
+
+    private void Toggle(string map)
+    {
+        if (!targets.Remove(map)) targets.Add(map);
+    }
+
+    private async Task Copy()
+    {
+        await OnCopy.InvokeAsync((from, Chosen));
+        targets.Clear();
+        open = false;
+    }
+}

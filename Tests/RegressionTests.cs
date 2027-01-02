@@ -69,7 +69,7 @@ public class RegressionTests
         Assert.Equal(20, pool[A] / pool.Values.Sum() * 100, 5);
         Assert.Equal(30, pool[B] / pool.Values.Sum() * 100, 5);
         foreach (var entry in fixture.Config.Config.Entries) entry.Bots = new() { Enabled = true, ChancePercent = entry.Static.ChancePercent };
-        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!);
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
         var bots = extra.AddBotLoot("assault", false, "Backpack", new() { [new(Vanilla)] = 100 });
         Assert.Equal(20, bots[new(A)]); Assert.Equal(30, bots[new(B)]); Assert.Equal(50, bots[new(Vanilla)]);
     }
@@ -190,7 +190,7 @@ public class RegressionTests
     public async Task MapContextsAreIsolatedAcrossConcurrentAsyncRequestsAndRestoreNestedContext()
     {
         using var fixture = new Fixture(new());
-        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!);
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
         var results = await Task.WhenAll(new[] { "woods", "shoreline" }.Select(async map =>
         {
             using (ExtraLootService.EnterMap(map))
@@ -210,7 +210,7 @@ public class RegressionTests
         var entry = Entry(A, 20);
         entry.Airdrops = new() { Enabled = true, ChancePercent = 100 };
         using var fixture = new Fixture(new() { Entries = [entry] });
-        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!);
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
         var medical = SPTarkov.Server.Core.Models.Enums.ItemTpl.LOOTCONTAINER_AIRDROP_MEDICAL_CRATE;
         var weapons = SPTarkov.Server.Core.Models.Enums.ItemTpl.LOOTCONTAINER_AIRDROP_WEAPON_CRATE;
         Assert.Single(extra.AddAirdropLoot([], medical));
@@ -242,7 +242,7 @@ public class RegressionTests
     public void RequestAndLootHarmonyPatchesAttachToInstalledServer()
     {
         using var fixture = new Fixture(new());
-        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), new ProfileActivityService(null!, null!));
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), new ProfileActivityService(null!, null!), fixture.Injection);
         extra.EnablePatches();
         foreach (var method in new[] { AccessTools.Method(typeof(BotCallbacks), nameof(BotCallbacks.GenerateBots)), AccessTools.Method(typeof(LocationCallbacks), nameof(LocationCallbacks.GetAirdropLoot)) })
         {
@@ -289,7 +289,7 @@ public class RegressionTests
     {
         var entry = Entry(A, 10); entry.Maps = ["woods"]; entry.Bots = new() { Enabled = true, ChancePercent = 10 };
         using var fixture = new Fixture(new() { Entries = [entry] });
-        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!);
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
         var original = new Dictionary<MongoId, double> { [new(Vanilla)] = 100 };
         Assert.DoesNotContain(new MongoId(A), extra.AddBotLoot("assault", false, "Backpack", original).Keys);
         using (ExtraLootService.EnterMap("shoreline")) Assert.DoesNotContain(new MongoId(A), extra.AddBotLoot("assault", false, "Backpack", original).Keys);
@@ -547,7 +547,7 @@ public class RegressionTests
         var entry = Entry(A, 20);
         entry.Bots = new() { Enabled = true, ChancePercent = 20, Pmcs = false, Bosses = false };
         using var fixture = new Fixture(new() { Entries = [entry] });
-        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!);
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
         Assert.Equal(scav, extra.AddBotLoot(cacheKey, false, "Backpack", new() { [new(Vanilla)] = 100 }).ContainsKey(new(A)));
     }
 
@@ -626,6 +626,272 @@ public class RegressionTests
         Assert.Equal(["woods"], loaded.Maps);
         Assert.Equal([0, 20_000], loaded.ValueTiers.Select(tier => tier.From));
     }
+
+    [Fact]
+    public void BotsAndAirdropsUseTheChanceOfTheCurrentMap()
+    {
+        var entry = Entry(A, 10);
+        entry.Bots = new() { Enabled = true, ChancePercent = 10, MapChances = new() { ["WOODS"] = 40, ["shoreline"] = 0 } };
+        entry.Airdrops = new() { Enabled = true, ChancePercent = 0, MapChances = new() { ["woods"] = 100 } };
+        using var fixture = new Fixture(new() { Entries = [entry] });
+        fixture.Config.Load();
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
+        Dictionary<MongoId, double> Bots() => extra.AddBotLoot("assault", false, "Backpack", new() { [new(Vanilla)] = 100 });
+        int Airdrop() => extra.AddAirdropLoot([], "").Count();
+        using (ExtraLootService.EnterMap("woods")) { Assert.Equal(40, Bots()[new(A)]); Assert.Equal(1, Airdrop()); }
+        using (ExtraLootService.EnterMap("shoreline")) { Assert.DoesNotContain(new MongoId(A), Bots().Keys); Assert.Equal(0, Airdrop()); }
+        using (ExtraLootService.EnterMap("bigmap")) Assert.Equal(10, Bots()[new(A)]);
+        Assert.Equal(10, Bots()[new(A)]);
+    }
+
+    [Fact]
+    public void EntriesSavedWithoutBotAndAirdropMapChancesStillLoad()
+    {
+        var entry = Assert.Single(ConfigService.ImportEntries($"[{{\"Tpl\":\"{A}\",\"Bots\":{{\"ChancePercent\":3}},\"Airdrops\":{{\"ChancePercent\":20}}}}]"));
+        Assert.Empty(entry.Bots.MapChances); Assert.Empty(entry.Airdrops.MapChances);
+        Assert.ThrowsAny<Exception>(() => ConfigService.ImportEntries($"[{{\"Tpl\":\"{A}\",\"Bots\":{{\"MapChances\":{{\"woods\":95}}}}}}]"));
+    }
+
+    [Fact]
+    public void QualityUsesTheMapsOwnValuesAndTheSharedOnesElsewhere()
+    {
+        var quality = new QualitySettings { Enabled = true, Basis = QualityBasis.Value, ValueTiers = [new() { From = 0, Multiplier = 1 }, new() { From = 100, Multiplier = 2 }] };
+        quality.MapOverrides["Woods"] = new() { ValueTiers = [new() { From = 0, Multiplier = 1 }, new() { From = 100, Multiplier = 9 }] };
+        using var fixture = new Fixture(new() { Quality = quality });
+        fixture.Config.Load();
+        typeof(TemplateTable).GetProperty("Prices")!.SetValue(fixture.Templates, new Dictionary<MongoId, double> { [new(A)] = 200, [new(Vanilla)] = 10 });
+        double ShareOfA(string map)
+        {
+            var spawn = Spawn();
+            Call(fixture.Injection, "ApplyLoose", map, new LooseLoot { Spawnpoints = [spawn] });
+            var items = spawn.ItemDistribution!.ToList();
+            return items.Single(item => item.ComposedKey!.Key == "existing-a").RelativeProbability!.Value / items.Sum(item => item.RelativeProbability!.Value) * 100;
+        }
+        Assert.Equal(90, ShareOfA("woods"), 3);
+        Assert.Equal(200 / 3.0, ShareOfA("shoreline"), 3);
+        Assert.Throws<InvalidDataException>(() => ConfigValidation.Normalize(JsonSerializer.Deserialize<LootPoolConfig>("""{"Quality":{"MapOverrides":{"woods":{"RareMultiplier":11}}}}""", ConfigService.JsonOptions)!));
+    }
+
+    private const string Category = "00000000000000000000000c";
+
+    /// <summary>A and B belong to the category, Vanilla does not</summary>
+    private static Fixture CategoryFixture(LootPoolConfig config)
+    {
+        var fixture = new Fixture(config);
+        foreach (var id in new[] { A, B }) fixture.Templates.Items[new(id)] = new TemplateItem { Parent = new(Category), Properties = new() };
+        var members = new List<CatalogItem> { fixture.Catalog.Get(A)!, fixture.Catalog.Get(B)! };
+        typeof(ItemCatalogService).GetField("_groups", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(fixture.Catalog,
+            new Dictionary<string, CatalogItem> { [Category] = ItemCatalogService.Group(Category, "Test", members) });
+        return fixture;
+    }
+
+    private static ExtraLootService Extra(Fixture fixture) => new(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
+
+    private static Dictionary<string, double> Static(Fixture fixture, string map, params (string Tpl, float Weight)[] pool)
+    {
+        var details = StaticDetails(pool);
+        Call(fixture.Injection, "ApplyStatic", map, new Dictionary<MongoId, StaticLootDetails> { [new(Container)] = details });
+        double total = details.ItemDistribution!.Sum(item => (double)item.RelativeProbability!.Value);
+        return details.ItemDistribution!.ToDictionary(item => item.Tpl.ToString(), item => item.RelativeProbability!.Value / total * 100);
+    }
+
+    private static StaticLootDetails StaticDetails(params (string Tpl, float Weight)[] pool) => new()
+    {
+        ItemCountDistribution = [new() { Count = 3, RelativeProbability = 1 }],
+        ItemDistribution = pool.Select(item => new ItemDistribution { Tpl = new(item.Tpl), RelativeProbability = item.Weight, ExtensionData = [] }).ToList(),
+    };
+
+    [Fact]
+    public void BlockedItemsDisappearFromEverySourceOnTheirMapsOnly()
+    {
+        using var fixture = new Fixture(new() { Entries = [new() { Tpl = A, Block = true, Maps = ["woods"] }] });
+        Assert.Equal([B, Vanilla], Static(fixture, "woods", (A, 50), (B, 30), (Vanilla, 20)).Keys.Order());
+        Assert.Equal(60, Static(fixture, "woods", (A, 50), (B, 30), (Vanilla, 20))[B], 3);
+        Assert.Contains(A, Static(fixture, "shoreline", (A, 50), (Vanilla, 50)).Keys);
+
+        var spawn = Spawn(); var always = Spawn(); always.Template!.IsAlwaysSpawn = true;
+        Call(fixture.Injection, "ApplyLoose", "woods", new LooseLoot { Spawnpoints = [spawn, always] });
+        Assert.All(new[] { spawn, always }, sp => Assert.Equal("existing-v", Assert.Single(sp.ItemDistribution!).ComposedKey!.Key));
+
+        var extra = Extra(fixture);
+        Dictionary<MongoId, double> Pool() => new() { [new(A)] = 50, [new(Vanilla)] = 50 };
+        List<List<Item>> Crate() => [[new() { Id = new MongoId(), Template = new(A) }], [new() { Id = new MongoId(), Template = new(Vanilla) }]];
+        using (ExtraLootService.EnterMap("woods"))
+        {
+            Assert.DoesNotContain(new MongoId(A), extra.AddBotLoot("assault", false, "HealingItems", Pool()).Keys);
+            Assert.DoesNotContain(new MongoId(A), extra.AddBotLoot("pmcusec", true, "Backpack", Pool()).Keys);
+            Assert.Contains(new MongoId(A), extra.AddBotLoot("assault", false, "SecuredContainer", Pool()).Keys);
+            Assert.Equal(Vanilla, Assert.Single(extra.AddAirdropLoot(Crate(), "")).Single().Template.ToString());
+        }
+        using (ExtraLootService.EnterMap("shoreline")) Assert.Equal(2, extra.AddAirdropLoot(Crate(), "").Count());
+    }
+
+    [Fact]
+    public void PoolsEmptiedByABlockRollNothingInsteadOfFailing()
+    {
+        using var fixture = new Fixture(new() { Entries = [new() { Tpl = A, Block = true }, Entry(B, 5, true)] });
+        var details = StaticDetails((A, 10));
+        Call(fixture.Injection, "ApplyStatic", "woods", new Dictionary<MongoId, StaticLootDetails> { [new(Container)] = details });
+        Assert.Empty(details.ItemDistribution!);
+        Assert.Equal(0, Assert.Single(details.ItemCountDistribution!).Count);
+        var spawn = Spawn(); spawn.ItemDistribution = spawn.ItemDistribution!.Take(1).ToList();
+        var loot = new LooseLoot { Spawnpoints = [spawn, Spawn()], SpawnpointsForced = [spawn] };
+        Call(fixture.Injection, "ApplyLoose", "woods", loot);
+        Assert.Single(loot.Spawnpoints!); Assert.Empty(loot.SpawnpointsForced!);
+    }
+
+    [Fact]
+    public void BlockedItemsAreAlsoRemovedFromFixedContainers()
+    {
+        using var fixture = new Fixture(new() { Entries = [new() { Tpl = A, Block = true, Maps = ["woods"] }] });
+        StaticContainerDetails Data() => new() { StaticForced = [new() { ContainerId = "x", ItemTpl = new(A) }, new() { ContainerId = "y", ItemTpl = new(B) }], StaticWeapons = [], StaticContainers = [] };
+        var woods = Data(); var shoreline = Data();
+        Call(fixture.Injection, "ApplyForced", "woods", woods); Call(fixture.Injection, "ApplyForced", "shoreline", shoreline);
+        Assert.Equal(B, Assert.Single(woods.StaticForced!).ItemTpl.ToString()); Assert.Equal(2, shoreline.StaticForced!.Count());
+    }
+
+    [Fact]
+    public void BlockedItemsAreRemovedFromInsideLooseCases()
+    {
+        using var fixture = new Fixture(new() { Entries = [new() { Tpl = A, Block = true, Maps = ["woods"] }] });
+        static SptLootItem Item(string id, string tpl, string? parent, ItemLocationOrIndex? location, string? slot = null) => new() { Id = new(id), Template = new(tpl), ParentId = parent, Location = location, SlotId = slot };
+        var grid = new ItemLocationOrIndex((ItemLocation)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ItemLocation)));
+        var extra = new ExtraLootService(fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!, fixture.Injection);
+        string root = new MongoId().ToString(), blocked = new MongoId().ToString(), child = new MongoId().ToString(), kept = new MongoId().ToString(), part = new MongoId().ToString(), ammo = new MongoId().ToString(), unplaced = new MongoId().ToString();
+        List<SpawnpointTemplate> Spawns() { var spawn = (SpawnpointTemplate)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(SpawnpointTemplate)); spawn.Items = [Item(root, A, null, null), Item(blocked, A, root, grid), Item(child, B, blocked, null), Item(kept, B, root, grid), Item(part, A, root, null, "mod_stock"), Item(unplaced, A, root, null, "main"), Item(ammo, A, kept, new ItemLocationOrIndex(1))]; return [spawn]; }
+        var woods = Spawns(); var shoreline = Spawns();
+        extra.StripCases("woods", woods); extra.StripCases("shoreline", shoreline);
+        Assert.Equal(new[] { root, kept, part, ammo }, woods[0].Items!.Select(i => i.Id.ToString())); Assert.Equal(7, shoreline[0].Items!.Count());
+    }
+
+    [Fact]
+    public void QuestItemsCannotBeBlocked()
+    {
+        using var fixture = new Fixture(new() { Entries = [new() { Tpl = A, Block = true }] });
+        fixture.Templates.Items[new(A)] = new TemplateItem { Parent = new(Container), Properties = new() { QuestItem = true } };
+        Assert.Contains(A, Static(fixture, "woods", (A, 50), (Vanilla, 50)).Keys);
+    }
+
+    [Fact]
+    public void ZeroChanceRemovesTheItemOnlyOnThatMap()
+    {
+        var entry = Entry(A, 10, true); entry.Static.MapChances["woods"] = 0; entry.Loose.MapChances["woods"] = 0;
+        using var fixture = new Fixture(new() { Entries = [entry] });
+        Assert.DoesNotContain(A, Static(fixture, "woods", (A, 50), (Vanilla, 50)).Keys);
+        Assert.Equal(10, Static(fixture, "shoreline", (A, 50), (Vanilla, 50))[A], 3);
+        var spawn = Spawn();
+        Call(fixture.Injection, "ApplyLoose", "woods", new LooseLoot { Spawnpoints = [spawn] });
+        Assert.Equal("existing-v", Assert.Single(spawn.ItemDistribution!).ComposedKey!.Key);
+    }
+
+    [Fact]
+    public void CategoriesShareOneChanceBetweenTheirItems()
+    {
+        using var fixture = CategoryFixture(new() { Entries = [Entry(Category, 20, true)] });
+        var pool = Static(fixture, "woods", (Vanilla, 100));
+        Assert.Equal(10, pool[A], 3); Assert.Equal(10, pool[B], 3); Assert.Equal(80, pool[Vanilla], 3);
+        var spawn = Spawn();
+        Call(fixture.Injection, "ApplyLoose", "woods", new LooseLoot { Spawnpoints = [spawn] });
+        Assert.Equal(20, spawn.ItemDistribution!.Where(item => item.ComposedKey!.Key != "existing-v").Sum(item => item.RelativeProbability!.Value), 3);
+    }
+
+    [Fact]
+    public void AnItemCardStillWorksInsideABlockedCategory()
+    {
+        using var fixture = CategoryFixture(new() { Entries = [new() { Tpl = Category, Block = true }, Entry(A, 5)] });
+        var pool = Static(fixture, "woods", (A, 50), (B, 30), (Vanilla, 20));
+        Assert.Equal(5, pool[A], 3); Assert.Equal(95, pool[Vanilla], 3); Assert.DoesNotContain(B, pool.Keys);
+        using var reversed = CategoryFixture(new() { Entries = [new() { Tpl = A, Block = true }, Entry(Category, 20)] });
+        var without = Static(reversed, "woods", (A, 50), (Vanilla, 50));
+        Assert.DoesNotContain(A, without.Keys); Assert.Equal(20, without[B], 3);
+    }
+
+    [Fact]
+    public void GuaranteedCopiesFollowTheMapAndNeverShareASpot()
+    {
+        var entry = Entry(A, 10); entry.Guaranteed = true; entry.GuaranteedCount = 2; entry.GuaranteedMaps = new() { ["shoreline"] = 3, ["bigmap"] = 0 };
+        using var fixture = new Fixture(new() { Entries = [entry] });
+        List<Spawnpoint> Forced(string map)
+        {
+            var loot = new LooseLoot { Spawnpoints = Enumerable.Range(0, 7).Select(i => { var sp = Spawn(); sp.LocationId = $"spot{i}"; return sp; }).ToList() };
+            Call(fixture.Injection, "ApplyLoose", map, loot);
+            return loot.SpawnpointsForced?.ToList() ?? [];
+        }
+        Assert.Equal(2, Forced("woods").Select(sp => sp.Template!.Id).Distinct().Count());
+        Assert.Equal(3, Forced("shoreline").Select(sp => sp.Template!.Id).Distinct().Count());
+        Assert.Equal(7, Forced("shoreline").Count);
+        Assert.Empty(Forced("bigmap"));
+    }
+
+    [Fact]
+    public void BotTypesCanHaveTheirOwnChances()
+    {
+        var entry = Entry(A, 10);
+        entry.Bots = new() { Enabled = true, Bosses = true, SeparateChances = true, ScavChance = new() { ChancePercent = 5 }, PmcChance = new() { ChancePercent = 0 }, BossChance = new() { ChancePercent = 40, MapChances = new() { ["woods"] = 60 } } };
+        using var fixture = new Fixture(new() { Entries = [entry] });
+        var extra = Extra(fixture);
+        double Chance(string role, bool pmc) => extra.AddBotLoot(role, pmc, "Vest", new() { [new(A)] = 50, [new(Vanilla)] = 50 }).GetValueOrDefault(new(A));
+        Assert.Equal(5, Chance("assault/easy", false)); Assert.Equal(0, Chance("pmcusec", true)); Assert.Equal(40, Chance("bosskilla", false));
+        using (ExtraLootService.EnterMap("woods")) Assert.Equal(60, Chance("followerbully", false));
+    }
+
+    [Fact]
+    public void QualityReachesBotsAndAirdropsOnlyWhenChosen()
+    {
+        var quality = new QualitySettings { Enabled = true, Basis = QualityBasis.Value, ValueTiers = [new() { From = 0, Multiplier = 0 }, new() { From = 100, Multiplier = 1 }] };
+        foreach (bool on in new[] { false, true })
+        {
+            quality.Bots = quality.Airdrops = on;
+            using var fixture = new Fixture(new() { Quality = quality });
+            typeof(TemplateTable).GetProperty("Prices")!.SetValue(fixture.Templates, new Dictionary<MongoId, double> { [new(A)] = 200, [new(Vanilla)] = 10 });
+            var extra = Extra(fixture);
+            Assert.Equal(on ? 100 : 50, extra.AddBotLoot("assault", false, "Backpack", new() { [new(A)] = 50, [new(Vanilla)] = 50 })[new(A)], 5);
+            List<Item> Roll(string tpl) => [new() { Id = new MongoId(), Template = new(tpl) }];
+            var crate = extra.ApplyAirdropQuality([Roll(Vanilla), Roll(Vanilla), Roll(A)], () => [Roll(A), Roll(Vanilla)]);
+            Assert.Equal(3, crate.Count);
+            Assert.Equal(on ? 3 : 1, crate.Count(items => items[0].Template == new MongoId(A)));
+            Assert.Equal(3, crate.Select(items => items[0].Id).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void MapValuesCanBeCopiedBetweenMaps()
+    {
+        var entry = Entry(A, 10); entry.Static.MapChances["woods"] = 7; entry.Bots.BossChance.MapChances["woods"] = 9; entry.GuaranteedMaps["woods"] = 4; entry.Loose.MapChances["bigmap"] = 3;
+        entry.CopyMapValues("woods", ["bigmap", "shoreline", "woods"]);
+        Assert.Equal(7, entry.Static.MapChances["bigmap"]); Assert.Equal(9, entry.Bots.BossChance.MapChances["shoreline"]); Assert.Equal(4, entry.GuaranteedMaps["bigmap"]);
+        Assert.DoesNotContain("bigmap", entry.Loose.MapChances.Keys); Assert.Equal(7, entry.Static.MapChances["woods"]);
+
+        var quality = new QualitySettings(); quality.MapOverrides["woods"] = new() { RareMultiplier = 5 };
+        quality.CopyMapValues("woods", ["bigmap"]);
+        quality.MapOverrides["woods"].RareMultiplier = 6;
+        Assert.Equal(5, quality.ValuesFor("bigmap").RareMultiplier);
+        quality.CopyMapValues("", ["woods"]);
+        Assert.Equal(1, quality.ValuesFor("woods").RareMultiplier);
+    }
+
+    [Fact]
+    public void ProfilesSurviveReloadAndAreNeverReplacedWhenUnreadable()
+    {
+        using var fixture = new Fixture(new());
+        fixture.Config.SaveProfile(" Loot party ", new() { Entries = [Entry(A, 10)], Quality = new() { Enabled = true } });
+        fixture.Config.SaveProfile("Hardcore", new());
+        Assert.Equal(["Hardcore", "Loot party"], fixture.Config.LoadProfiles().Keys.Order());
+        Assert.Equal(A, Assert.Single(fixture.Config.LoadProfiles()["loot PARTY"].Entries).Tpl);
+        fixture.Config.DeleteProfile("Hardcore");
+        Assert.Single(fixture.Config.LoadProfiles());
+        Assert.Throws<InvalidDataException>(() => fixture.Config.SaveProfile("  ", new()));
+        File.WriteAllText(fixture.Config.ProfilesPath, "broken");
+        Assert.ThrowsAny<Exception>(() => fixture.Config.SaveProfile("New", new()));
+        Assert.Equal("broken", File.ReadAllText(fixture.Config.ProfilesPath));
+    }
+
+    [Theory]
+    [InlineData("\"GuaranteedCount\":11")]
+    [InlineData("\"GuaranteedMaps\":{\"woods\":-1}")]
+    [InlineData("\"Bots\":{\"ScavChance\":null}")]
+    [InlineData("\"Bots\":{\"BossChance\":{\"ChancePercent\":95}}")]
+    public void InvalidNewSettingsAreRejected(string json) => Assert.ThrowsAny<Exception>(() => ConfigService.ImportEntries($"[{{\"Tpl\":\"{A}\",{json}}}]"));
 
     private static string Database => Path.Combine(Environment.GetEnvironmentVariable("SPT_PATH") ?? @"C:\SPT50", "SPT_Runtime", "SPT_Data", "database");
     private static LootEntry Entry(string id, double chance, bool loose = false) => new()

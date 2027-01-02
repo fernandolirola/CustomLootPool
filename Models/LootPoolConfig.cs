@@ -39,22 +39,15 @@ public enum QualityBasis
     Rarity,
 }
 
-/// <summary>Multiplies the weight of map loot by value tier or rarity; the amount of items that spawn is unchanged</summary>
-public class QualitySettings
+public class QualityValues
 {
-    public bool Enabled { get; set; } = false;
-
-    [JsonConverter(typeof(JsonStringEnumConverter))]
-    public QualityBasis Basis { get; set; } = QualityBasis.Value;
-
-    /// <summary>Empty = every map</summary>
-    public List<string> Maps { get; set; } = [];
-
-    public bool Containers { get; set; } = true;
-    public bool LooseLoot { get; set; } = true;
-
-    /// <summary>Expensive keys would otherwise flood drawers and jackets</summary>
-    public bool ExcludeKeys { get; set; } = true;
+    internal QualityValues Copy() => new()
+    {
+        ValueTiers = ValueTiers.Select(tier => new ValueTier { From = tier.From, Multiplier = tier.Multiplier }).ToList(),
+        CommonMultiplier = CommonMultiplier,
+        RareMultiplier = RareMultiplier,
+        SuperrareMultiplier = SuperrareMultiplier,
+    };
 
     /// <summary>Sorted by From; the first tier starts at 0 roubles</summary>
     public List<ValueTier> ValueTiers { get; set; } =
@@ -68,6 +61,44 @@ public class QualitySettings
     public double CommonMultiplier { get; set; } = 1;
     public double RareMultiplier { get; set; } = 1;
     public double SuperrareMultiplier { get; set; } = 2;
+}
+
+/// <summary>Multiplies the weight of map loot by value tier or rarity; the amount of items that spawn is unchanged</summary>
+public class QualitySettings : QualityValues
+{
+    public bool Enabled { get; set; } = false;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public QualityBasis Basis { get; set; } = QualityBasis.Value;
+
+    /// <summary>Empty = every map</summary>
+    public List<string> Maps { get; set; } = [];
+
+    public bool Containers { get; set; } = true;
+    public bool LooseLoot { get; set; } = true;
+    public bool Bots { get; set; } = false;
+    public bool Airdrops { get; set; } = false;
+
+    /// <summary>Expensive keys would otherwise flood drawers and jackets</summary>
+    public bool ExcludeKeys { get; set; } = true;
+
+    /// <summary>Maps with their own tiers and multipliers; the others use the shared ones</summary>
+    public Dictionary<string, QualityValues> MapOverrides { get; set; } = [];
+
+    internal string? OverrideKey(string? mapId) => mapId is null ? null : MapOverrides.Keys.FirstOrDefault(key => key.Equals(mapId, StringComparison.OrdinalIgnoreCase));
+
+    internal QualityValues ValuesFor(string? mapId) => OverrideKey(mapId) is { } key ? MapOverrides[key] : this;
+
+    /// <summary>Gives the target maps the values of a map, or the shared ones when that map has none</summary>
+    internal void CopyMapValues(string? from, IEnumerable<string> to)
+    {
+        var source = OverrideKey(from) is { } key ? MapOverrides[key] : null;
+        foreach (string map in to.Where(map => !map.Equals(from, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            if (OverrideKey(map) is { } old) MapOverrides.Remove(old);
+            if (source is not null) MapOverrides[map] = source.Copy();
+        }
+    }
 
     internal bool AllowsMap(string? mapId) => Maps.Count == 0 || (mapId is not null && Maps.Contains(mapId, StringComparer.OrdinalIgnoreCase));
 }
@@ -82,6 +113,7 @@ public class ValueTier
 
 public class LootEntry
 {
+    /// <summary>Item ID, or the ID of an item category to cover every item in it</summary>
     public string Tpl { get; set; } = string.Empty;
 
     /// <summary>Informational only, the item is identified by Tpl</summary>
@@ -96,8 +128,36 @@ public class LootEntry
 
     public ScheduleSettings Schedule { get; set; } = new();
 
-    /// <summary>One extra copy at a random loose loot spot every raid</summary>
+    /// <summary>Removes the item from containers, loose loot, bots and airdrops instead of adding it</summary>
+    public bool Block { get; set; } = false;
+
+    /// <summary>Extra copies at random loose loot spots every raid</summary>
     public bool Guaranteed { get; set; } = false;
+    public int GuaranteedCount { get; set; } = 1;
+
+    /// <summary>Overrides GuaranteedCount on specific maps</summary>
+    public Dictionary<string, int> GuaranteedMaps { get; set; } = [];
+
+    internal int CopiesOn(string mapId) => !Guaranteed ? 0 : GuaranteedMaps.TryGetValue(mapId, out int count) ? count : GuaranteedCount;
+
+    /// <summary>Gives the target maps the same per-map values as the source map</summary>
+    internal void CopyMapValues(string from, IEnumerable<string> to)
+    {
+        var targets = to.Where(map => !map.Equals(from, StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach (var chances in new[] { Static.MapChances, Loose.MapChances, Bots.MapChances, Bots.ScavChance.MapChances, Bots.PmcChance.MapChances, Bots.BossChance.MapChances, Airdrops.MapChances })
+            Copy(chances);
+        Copy(GuaranteedMaps);
+
+        void Copy<T>(Dictionary<string, T> values)
+        {
+            bool custom = values.TryGetValue(from, out var value);
+            foreach (string map in targets)
+            {
+                if (custom) values[map] = value!;
+                else values.Remove(map);
+            }
+        }
+    }
 
     public StaticLootSettings Static { get; set; } = new();
     public LooseLootSettings Loose { get; set; } = new();
@@ -150,6 +210,21 @@ public class LooseLootSettings
     public Dictionary<string, double> MapChances { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
+public enum BotKind
+{
+    Scav,
+    Pmc,
+    Boss,
+}
+
+public class ChanceSettings
+{
+    public double ChancePercent { get; set; } = 0.5;
+
+    [JsonConverter(typeof(MapChancesConverter))]
+    public Dictionary<string, double> MapChances { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
 public class BotLootSettings
 {
     public bool Enabled { get; set; } = false;
@@ -162,8 +237,21 @@ public class BotLootSettings
     public bool Pockets { get; set; } = true;
     public bool Vest { get; set; } = true;
 
+    /// <summary>Use ScavChance, PmcChance and BossChance instead of the shared chance</summary>
+    public bool SeparateChances { get; set; } = false;
+    public ChanceSettings ScavChance { get; set; } = new();
+    public ChanceSettings PmcChance { get; set; } = new();
+    public ChanceSettings BossChance { get; set; } = new();
+
+    internal ChanceSettings SettingsOf(BotKind kind) => kind switch { BotKind.Scav => ScavChance, BotKind.Pmc => PmcChance, _ => BossChance };
+
+    internal bool Allows(BotKind kind) => kind switch { BotKind.Scav => Scavs, BotKind.Pmc => Pmcs, _ => Bosses };
+
     /// <summary>Chance (0-90%) that each item rolled into the chosen slots is this item</summary>
     public double ChancePercent { get; set; } = 0.5;
+
+    [JsonConverter(typeof(MapChancesConverter))]
+    public Dictionary<string, double> MapChances { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public class AirdropSettings
@@ -175,4 +263,7 @@ public class AirdropSettings
 
     /// <summary>Chance (0-100%) that an airdrop crate contains one of this item</summary>
     public double ChancePercent { get; set; } = 10;
+
+    [JsonConverter(typeof(MapChancesConverter))]
+    public Dictionary<string, double> MapChances { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

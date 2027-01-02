@@ -58,8 +58,21 @@ internal static class ConfigValidation
             entry.Airdrops.Types = Strings(entry.Airdrops.Types, path + ".Airdrops.Types")
                 .Select(type => AirdropTypes.All.FirstOrDefault(value => value.Equals(type, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidDataException($"{path}.Airdrops.Types contains an unknown crate type.")).ToList();
-            entry.Static.MapChances = Chances(entry.Static.MapChances, path + ".Static.MapChances");
-            entry.Loose.MapChances = Chances(entry.Loose.MapChances, path + ".Loose.MapChances");
+            entry.Static.MapChances = Chances(entry.Static.MapChances, path + ".Static.MapChances", 90);
+            entry.Loose.MapChances = Chances(entry.Loose.MapChances, path + ".Loose.MapChances", 90);
+            foreach (var (name, chance) in new[] { ("ScavChance", entry.Bots.ScavChance), ("PmcChance", entry.Bots.PmcChance), ("BossChance", entry.Bots.BossChance) })
+            {
+                Require(chance is not null, $"{path}.Bots.{name} cannot be null.");
+                Chance(chance.ChancePercent, 90, $"{path}.Bots.{name}.ChancePercent");
+                chance.MapChances = Chances(chance.MapChances, $"{path}.Bots.{name}.MapChances", 90);
+            }
+            Require(entry.GuaranteedCount is >= 1 and <= 10, $"{path}.GuaranteedCount must be between 1 and 10.");
+            Require(entry.GuaranteedMaps is not null && entry.GuaranteedMaps.All(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Value is >= 0 and <= 10), $"{path}.GuaranteedMaps must be between 0 and 10.");
+            var copies = new Dictionary<string, int>();
+            foreach (var (map, count) in entry.GuaranteedMaps) Require(copies.TryAdd(map.Trim().ToLowerInvariant(), count), $"{path}.GuaranteedMaps: duplicate map {map}.");
+            entry.GuaranteedMaps = copies;
+            entry.Bots.MapChances = Chances(entry.Bots.MapChances, path + ".Bots.MapChances", 90);
+            entry.Airdrops.MapChances = Chances(entry.Airdrops.MapChances, path + ".Airdrops.MapChances", 100);
             Require(Enum.IsDefined(entry.Schedule.Mode), $"{path}: invalid schedule mode.");
             if (entry.Schedule.Mode == ScheduleMode.Dates)
             {
@@ -77,26 +90,40 @@ internal static class ConfigValidation
         var quality = config.Quality;
         Require(Enum.IsDefined(quality.Basis), "Quality.Basis must be Value or Rarity.");
         quality.Maps = Strings(quality.Maps, "Quality.Maps");
-        Require(quality.ValueTiers is { Count: > 0 } && quality.ValueTiers.All(tier => tier is not null), "Quality.ValueTiers must contain at least one tier.");
-        quality.ValueTiers = quality.ValueTiers.OrderBy(tier => tier.From).ToList();
-        Require(quality.ValueTiers[0].From == 0, "Quality.ValueTiers must start at 0.");
-        Require(quality.ValueTiers.Select(tier => tier.From).Distinct().Count() == quality.ValueTiers.Count, "Quality.ValueTiers cannot repeat a price.");
-        foreach (var tier in quality.ValueTiers) Multiplier(tier.Multiplier, "Quality.ValueTiers.Multiplier");
-        Multiplier(quality.CommonMultiplier, "Quality.CommonMultiplier");
-        Multiplier(quality.RareMultiplier, "Quality.RareMultiplier");
-        Multiplier(quality.SuperrareMultiplier, "Quality.SuperrareMultiplier");
+        QualityValues(quality, "Quality");
+        Require(quality.MapOverrides is not null, "Quality.MapOverrides cannot be null.");
+        var overrides = new Dictionary<string, QualityValues>();
+        foreach (var (map, values) in quality.MapOverrides)
+        {
+            Require(!string.IsNullOrWhiteSpace(map) && values is not null, "Quality.MapOverrides: empty map.");
+            QualityValues(values, $"Quality.MapOverrides.{map}");
+            Require(overrides.TryAdd(map.Trim().ToLowerInvariant(), values), $"Quality.MapOverrides: duplicate map {map}.");
+        }
+        quality.MapOverrides = overrides;
+    }
+
+    private static void QualityValues(QualityValues values, string path)
+    {
+        Require(values.ValueTiers is { Count: > 0 } && values.ValueTiers.All(tier => tier is not null), $"{path}.ValueTiers must contain at least one tier.");
+        values.ValueTiers = values.ValueTiers.OrderBy(tier => tier.From).ToList();
+        Require(values.ValueTiers[0].From == 0, $"{path}.ValueTiers must start at 0.");
+        Require(values.ValueTiers.Select(tier => tier.From).Distinct().Count() == values.ValueTiers.Count, $"{path}.ValueTiers cannot repeat a price.");
+        foreach (var tier in values.ValueTiers) Multiplier(tier.Multiplier, $"{path}.ValueTiers.Multiplier");
+        Multiplier(values.CommonMultiplier, $"{path}.CommonMultiplier");
+        Multiplier(values.RareMultiplier, $"{path}.RareMultiplier");
+        Multiplier(values.SuperrareMultiplier, $"{path}.SuperrareMultiplier");
     }
 
     private static void Multiplier(double value, string path) => Require(double.IsFinite(value) && value >= 0 && value <= 10, $"{path} must be between 0 and 10.");
 
-    private static Dictionary<string, double> Chances(Dictionary<string, double> source, string path)
+    private static Dictionary<string, double> Chances(Dictionary<string, double> source, string path, double max)
     {
         Require(source is not null, $"{path} cannot be null.");
         var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in source)
         {
             Require(!string.IsNullOrWhiteSpace(pair.Key), $"{path}: empty map name.");
-            Chance(pair.Value, 90, path);
+            Chance(pair.Value, max, path);
             Require(result.TryAdd(pair.Key.Trim().ToLowerInvariant(), pair.Value), $"{path}: duplicate map name.");
         }
         return result;

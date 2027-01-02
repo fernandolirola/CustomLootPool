@@ -15,7 +15,10 @@ Server mod for **SPT 5.0** that lets you add any item to the map loot pools, bot
 - **Loot quality**: make valuable or rare items more common in containers and loose loot, by price tier or by the game's own rarity, on all maps or only some. The amount of loot stays the same, and items on your list keep their exact chance.
 - **Lots of Loot aware**: shows how much each map's loot is multiplied and lets you choose: let your items grow with Lots of Loot, or keep the vanilla amount.
 - **More sources**: bot inventories (Scavs, PMCs, bosses and guards; backpack, pockets, vest) and airdrop crates.
-- **At least 1 per raid**: one guaranteed copy at a random loose loot spot every raid.
+- **Guarantee every raid**: 1 to 10 copies at random loose loot spots every raid, with a different amount per map if you want.
+- **Never spawn**: removes an item from containers, loose loot, bots and airdrops, on all maps or only some.
+- **Whole categories**: search for a category (Electronics, Key...) and add it as one card. Its items share the chance.
+- **Profiles**: save the item list and loot quality under a name and switch between setups with one click.
 - **Different % per map** and **rarity shortcuts** (Common / Typical / Rare / Legendary) based on the similar items.
 - **When**: always, between two dates (every year) or only on weekends.
 - **Presets** (Smugglers event), **export / import** to share settings, filter, duplicate, enable / disable all and collapsible cards.
@@ -69,10 +72,19 @@ comes from Tarkov.dev under its MIT license. The mod code remains MIT.
 
 - **Containers**: chance that each item rolled inside a matching container is this item.
 - **Loose loot**: when a matching loot spot spawns, chance that it is this item.
-- **Bots**: chance that each item rolled into the chosen inventory slots is this item.
+- **Bots**: chance that each item rolled into the chosen inventory slots is this item. Scavs, PMCs and bosses can each have their own.
 - **Airdrops**: chance that an allowed crate contains one of this item. Select mixed supplies, weapons and armor, food and medical, barter supplies, or technical/event crates. Leave the selection empty to allow all types, including custom crates. This filter does not change airdrop frequency or the type SPT generates.
 
-Everything is stored in `config.json` next to the DLL.
+At 0%, the item never spawns in the places chosen on its card, even if the game
+normally puts it there. **Never spawn** removes it from every source instead. It
+leaves quest items, bot gear and rewards alone. Blocking a category still lets
+you add one of its items back with a card of its own.
+
+A category card splits its chance evenly between the items that fit. In loose
+loot, each spot gets up to three random items from the category, picked again
+every raid, plus any the spot already had.
+
+Everything is stored in `config.json` next to the DLL. Profiles are in `profiles.json`.
 
 Chances that affect the same pool are solved together. When their sum reaches or
 exceeds 100%, the configured items share the entire pool in proportion to their
@@ -99,6 +111,10 @@ spawn and only their mix changes.
   has none). Defaults: under 10k ×1, 10k to 50k ×1, 50k to 150k ×2, 150k and up ×3.
   Items with no known price are left alone.
 - **Rarity**: the game's own rarity (Common, Rare, Superrare). Default: Superrare ×2.
+- **Values for**: pick a map to give it its own tiers and multipliers. The other maps use the shared values.
+- **Bots** and **Airdrops** are off by default. On bots, the boost covers backpacks,
+  pockets and vests. In airdrops, each item is picked again among six extra rolls,
+  so high multipliers have less effect there.
 - ×1 keeps vanilla, ×0.5 halves a tier and ×0 removes it from the loot.
 - Keys and keycards (by default) and quest items keep their exact chance, even
   in spots they share with boosted items.
@@ -164,8 +180,11 @@ Mod de servidor para o **SPT 5.0** que permite adicionar qualquer item ao lootpo
 - **Simular raids**: roda o gerador de loot real do SPT e mostra a média por raid em cada mapa, mesmo antes de salvar.
 - **Qualidade do loot**: deixa itens valiosos ou raros mais comuns nos contêineres e no loot solto, por faixa de preço ou pela raridade do próprio jogo, em todos os mapas ou só em alguns. A quantidade de loot não muda e os itens da sua lista mantêm a chance exata.
 - **Compatível com Lots of Loot**: mostra quanto o loot de cada mapa é multiplicado e deixa você escolher: seus itens crescem junto com o Lots of Loot ou mantêm a quantidade do jogo original.
-- **Mais fontes**: inventário dos bots (Scavs, PMCs, bosses e guardas; mochila, bolsos, colete) e caixas de airdrop.
-- **Pelo menos 1 por raid**: uma cópia garantida em um ponto de loot solto aleatório a cada raid.
+- **Mais fontes**: inventário dos bots (Scavs, PMCs, bosses e guardas, cada um com a sua chance se você quiser; mochila, bolsos, colete) e caixas de airdrop.
+- **Garantir em todo raid**: de 1 a 10 cópias em pontos de loot solto aleatórios a cada raid, com quantidade diferente por mapa se você quiser.
+- **Nunca spawnar**: tira um item dos contêineres, do loot solto, dos bots e dos airdrops, em todos os mapas ou só em alguns.
+- **Categorias inteiras**: busque uma categoria (Eletrônicos, Chave...) e adicione como um card só. Os itens dela dividem a chance.
+- **Perfis**: salve a lista de itens e a qualidade do loot com um nome e troque de configuração com um clique.
 - **% diferente por mapa** e **atalhos de raridade** (Comum / Normal / Raro / Lendário) com base nos itens parecidos.
 - **Quando**: sempre, entre duas datas (todo ano) ou só nos fins de semana.
 - **Presets** (evento dos Smugglers), **exportar / importar** para compartilhar, filtro, duplicar, ligar / desligar todos e cards recolhíveis.
@@ -182,6 +201,11 @@ As chances são calculadas juntas por pool. Ao atingir ou ultrapassar 100%, os
 itens configurados dividem todo o pool proporcionalmente. Se não houver outros
 candidatos válidos, também dividem todo o pool. Entradas duplicadas usam a maior
 chance aplicável. Itens que já aparecem no loot solto têm o peso ajustado.
+
+Com 0%, o item nunca aparece nos lugares escolhidos no card, mesmo que o jogo
+normalmente o coloque ali. **Nunca spawnar** tira o item de todas as fontes, menos
+itens de quest, equipamento dos bots e recompensas. Se você bloquear uma categoria,
+um item dela ainda pode aparecer com um card próprio.
 
 Uma aba desatualizada não pode sobrescrever o que outra salvou: recarregue antes
 de salvar novamente. A simulação permite 4, 25 ou 100 raids por mapa, usa os
@@ -204,6 +228,9 @@ quantidade de itens, só muda a mistura.
   item não tem preço no flea). Padrão: até 10k ×1, de 10k a 50k ×1, de 50k a
   150k ×2, a partir de 150k ×3. Itens sem preço conhecido não mudam.
 - **Raridade**: a raridade do próprio jogo (Common, Rare, Superrare). Padrão: Superrare ×2.
+- **Valores para**: escolha um mapa para dar faixas e multiplicadores próprios a ele. Os outros usam os valores gerais.
+- **Bots** e **Airdrops** vêm desligados. Nos airdrops, cada item é sorteado de novo
+  entre seis rolagens extras, então multiplicadores altos têm menos efeito.
 - ×1 deixa como no jogo, ×0,5 corta a faixa pela metade e ×0 tira a faixa do loot.
 - Chaves e keycards (por padrão) e itens de quest mantêm a chance exata, mesmo
   nos pontos que dividem com itens reforçados.

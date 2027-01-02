@@ -1,5 +1,29 @@
 # Changes
 
+## 1.7.0
+
+### New
+
+- Loot quality can have different values on each map. Maps without their own values use the shared ones.
+- "Different % per map" now works for bots and airdrops too.
+- "Never spawn" removes an item from containers, loose loot, bots and airdrops, on every map or only some. Quest items, bot gear and rewards are not affected.
+- Whole categories can be added from the search, such as Electronics or Key. The items in the category share one chance.
+- Scavs, PMCs and bosses can have different chances.
+- The guaranteed item can have up to 10 copies per raid, with a different amount on each map.
+- Loot quality can also cover bots and airdrops. Both are off by default.
+- Profiles save your item list and loot quality under a name, and one click switches between them.
+- Values from one map can be copied to others.
+
+### Changes
+
+- A chance of 0% now removes the item from the places chosen on its card. Before, the item kept the game's normal chance.
+
+### Fixes
+
+- Bot settings now work during raids with Acid's Progressive Bot System installed.
+- Changing only a "Different % per map" value now enables Save.
+- The first Lots of Loot option shows its name instead of code.
+
 ## 1.6.1
 
 ### Fixes

@@ -96,9 +96,45 @@ public class ConfigService
         return revision;
     }
 
-    private void WriteAtomic(LootPoolConfig value)
+    public string ProfilesPath => Path.Combine(ModPath, "profiles.json");
+
+    /// <summary>Throws when the file can't be read, so a save never replaces profiles it could not load</summary>
+    public Dictionary<string, LootPoolConfig> LoadProfiles()
     {
-        var temporary = ConfigPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        lock (_writeLock)
+        {
+            if (!File.Exists(ProfilesPath)) return new(StringComparer.OrdinalIgnoreCase);
+            var stored = JsonSerializer.Deserialize<Dictionary<string, LootPoolConfig>>(File.ReadAllText(ProfilesPath), JsonOptions) ?? throw new InvalidDataException("Profiles cannot be null.");
+            return stored.ToDictionary(pair => pair.Key, pair => ConfigValidation.Normalize(pair.Value), StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    public void SaveProfile(string name, LootPoolConfig config)
+    {
+        name = name?.Trim() ?? "";
+        if (name.Length is 0 or > 40) throw new InvalidDataException("Profile names need 1 to 40 characters.");
+        lock (_writeLock)
+        {
+            var profiles = LoadProfiles();
+            profiles[name] = CloneConfigOf(config);
+            WriteAtomic(profiles, ProfilesPath);
+        }
+    }
+
+    public void DeleteProfile(string name)
+    {
+        lock (_writeLock)
+        {
+            var profiles = LoadProfiles();
+            if (profiles.Remove(name)) WriteAtomic(profiles, ProfilesPath);
+        }
+    }
+
+    private void WriteAtomic(LootPoolConfig value) => WriteAtomic(value, ConfigPath);
+
+    private static void WriteAtomic<T>(T value, string path)
+    {
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -106,7 +142,7 @@ public class ConfigService
                 JsonSerializer.Serialize(stream, value, JsonOptions);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, ConfigPath, overwrite: true);
+            File.Move(temporary, path, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
