@@ -57,7 +57,7 @@
                                          Min="0" Step="5000" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="@T("a partir de ₽", "from ₽")"
                                          HideSpinButtons="true" Class="clp-quality-from" />
                         <MudNumericField T="double" Value="@tier.Multiplier" ValueChanged="@(v => Change(() => tier.Multiplier = Math.Clamp(v, 0, 10)))"
-                                         Min="0" Max="10" Step="0.5" Format="0.##" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
+                                         Min="0" Max="10" Step="0.5" Converter="@DecimalInput.Converter" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
                                          HideSpinButtons="true" Class="clp-quality-mult" />
                         @if (!first)
                         {
@@ -80,7 +80,7 @@
                     <div class="clp-quality-tier">
                         <span class="clp-field-label">@label</span>
                         <MudNumericField T="double" Value="@get()" ValueChanged="@(v => Change(() => set(Math.Clamp(v, 0, 10))))"
-                                         Min="0" Max="10" Step="0.5" Format="0.##" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
+                                         Min="0" Max="10" Step="0.5" Converter="@DecimalInput.Converter" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="×"
                                          HideSpinButtons="true" Class="clp-quality-mult" />
                     </div>
                 }

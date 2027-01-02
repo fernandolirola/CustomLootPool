@@ -17,7 +17,7 @@
     }
     <div class="clp-chance-row">
         <MudSlider T="double" Value="@SliderValue" ValueChanged="@OnSlider" Min="0" Max="100" Step="1" Color="Color.Warning" Disabled="@Disabled" Class="clp-slider" />
-        <MudNumericField T="double" Value="@Value" ValueChanged="@Set" Min="0" Max="@Max" Step="0.1" Format="0.###"
+        <MudNumericField T="double" Value="@Value" ValueChanged="@Set" Min="0" Max="@Max" Step="0.1" Converter="@DecimalInput.Converter"
                          Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.End" AdornmentText="%"
                          Disabled="@Disabled" Class="clp-chance-num" HideSpinButtons="true" />
     </div>
@@ -123,7 +123,7 @@
             return Task.CompletedTask;
         }
 
-        if (double.TryParse(raw?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+        if (DecimalInput.TryParse(raw, out double v))
         {
             MapChances[map] = Math.Clamp(v, 0, Max);
         }

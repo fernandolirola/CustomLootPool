@@ -1,5 +1,19 @@
 # Changes
 
+## 1.6.1
+
+### Fixes
+
+- "At least 1 per raid" works again. On 5.0 the guaranteed item never spawned.
+- "Similar items" works again for the Locked case, the Case key and the Smugglers preset. 5.0 emptied the "Other" loot pool they used, so they now use Barter item. Lists that had "Other" picked switch to Barter item too.
+- Items set for Scavs now reach every Scav. 5.0 gives some Scavs separate loot, and those were skipped.
+- Chances typed with a dot or a comma are both read correctly. On some Windows languages, 2.5 was saved as 25.
+- "Keep the vanilla amount" is more accurate for loose loot, because it now counts the spots that always spawn.
+- Loot Atlas now opens for the Infected Factory and the first Ground Zero raid.
+- Loot Atlas shows every container on the 5.0 maps. Some on Interchange, Lighthouse and other maps were missing or drawn in the wrong place.
+- Collapsed cards stay collapsed when you switch language.
+- Mechanical keys have a name in the loot pool list again.
+
 ## 1.6.0
 
 ### Changes

@@ -44,16 +44,17 @@ that spawning is impossible. Bots and airdrops are excluded.
 Stock SPT stores (0, 0, 0) for every static container, because the game client
 takes the position from the map scene. The mod ships real container positions
 extracted from the game scenes (`wwwroot/maps/container-positions.json`), matched
-to SPT by container instance Id. About 99.7% of the containers on every map are
-covered; the rest, and containers on maps added by other mods, are reported as
-unmapped instead of being drawn at the origin.
+to SPT by container instance Id. Every container on the 5.0 maps is covered;
+containers added by other mods are reported as unmapped instead of being drawn
+at the origin.
 
 Source and floor filters apply to both the map and the ranked 80 m cells.
 Landmark names indicate the nearest label, not a region boundary. All-floor
 views overlap elevations; select a floor for useful building comparisons.
 
 The release includes Tarkov.dev SVG artwork for Customs, Factory, Ground Zero,
-Interchange, Lighthouse, Reserve, Shoreline, Streets and Woods. Other locations
+Interchange, Lighthouse, Reserve, Shoreline, Streets and Woods. The Infected
+Factory and the first Ground Zero raid use the same artwork. Other locations
 show an unavailable message. Custom map variants can differ from this artwork.
 There are no Dynamic Maps or QuestCodex dependencies or alternate map providers.
 

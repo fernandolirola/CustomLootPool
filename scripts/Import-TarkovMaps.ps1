@@ -8,8 +8,8 @@ New-Item -ItemType Directory -Force -Path $destination | Out-Null
 $metadataUrl = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/$MetadataRevision/src/data/maps.json"
 $metadata = Invoke-RestMethod $metadataUrl
 $ids = @{
-    'customs' = @('bigmap'); 'factory' = @('factory4_day','factory4_night');
-    'ground-zero' = @('sandbox','sandbox_high'); 'interchange' = @('interchange');
+    'customs' = @('bigmap'); 'factory' = @('factory4_day','factory4_night','factory_event');
+    'ground-zero' = @('sandbox','sandbox_high','sandbox_start'); 'interchange' = @('interchange');
     'lighthouse' = @('lighthouse'); 'reserve' = @('rezervbase');
     'shoreline' = @('shoreline'); 'streets-of-tarkov' = @('tarkovstreets'); 'woods' = @('woods')
 }

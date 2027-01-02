@@ -2,9 +2,11 @@ using System.Reflection;
 using System.Text.Json;
 using CustomLootPool.Models;
 using CustomLootPool.Services;
+using CustomLootPool.Web;
 using HarmonyLib;
 using SPTarkov.Common.Models.Logging;
 using SPTarkov.Server.Core.Callbacks;
+using SPTarkov.Server.Core.Generators.Loot;
 using SPTarkov.Server.Core.Helpers.InRaid;
 using SPTarkov.Server.Core.Helpers.Items;
 using SPTarkov.Server.Core.Models.Common;
@@ -372,6 +374,8 @@ public class RegressionTests
             }
         }
         Assert.True(File.Exists(Path.Combine(root, "LICENSE-CC-BY-NC-SA-4.0.md")));
+        foreach (string added in new[] { "sandbox_start", "factory_event" })
+            Assert.Contains(maps, map => map.Maps.Contains(added));
     }
 
     [Fact]
@@ -486,7 +490,7 @@ public class RegressionTests
     [Fact]
     public void DefaultValueTiersRoughlyDoubleTheExpensiveShareOfCustomsContainers()
     {
-        string database = Path.Combine(Environment.GetEnvironmentVariable("SPT_PATH") ?? @"C:\SPT50", "SPT_Runtime", "SPT_Data", "database");
+        string database = Database;
         var loot = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllText(Path.Combine(database, "locations", "bigmap", "staticLoot.json")))!;
         var prices = JsonSerializer.Deserialize<Dictionary<string, double>>(File.ReadAllText(Path.Combine(database, "templates", "prices.json")))!;
         var tiers = new QualitySettings().ValueTiers;
@@ -518,6 +522,97 @@ public class RegressionTests
         Assert.ThrowsAny<Exception>(() => ConfigValidation.Normalize(JsonSerializer.Deserialize<LootPoolConfig>(json, ConfigService.JsonOptions)!));
 
     [Fact]
+    public void GuaranteedSpotsHoldAnItemTheServerCanDraw()
+    {
+        var entry = Entry(B, 0);
+        entry.Guaranteed = true;
+        using var fixture = new Fixture(new() { Entries = [entry] });
+        var loose = new LooseLoot { Spawnpoints = [Spawn()] };
+        Call(fixture.Injection, "ApplyLoose", "woods", loose);
+        var forced = Assert.Single(loose.SpawnpointsForced!);
+        var generator = new LocationLootGenerator(Logger<LocationLootGenerator>(), null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, new CopyCloner());
+        // 5.0 draws forced spots from their distribution instead of taking the first item
+        var drawn = (SptLootItem?)Call(generator, "DrawSpawnPointItem", forced);
+        Assert.Equal(B, drawn?.Template.ToString());
+    }
+
+    [Theory]
+    [InlineData("assault", true)]
+    [InlineData("assault/impossible", true)]
+    [InlineData("marksman/easy", true)]
+    [InlineData("bosswedge/easy", false)]
+    [InlineData("infectedassault/easy", false)]
+    public void BotVariantsCountAsTheirRole(string cacheKey, bool scav)
+    {
+        var entry = Entry(A, 20);
+        entry.Bots = new() { Enabled = true, ChancePercent = 20, Pmcs = false, Bosses = false };
+        using var fixture = new Fixture(new() { Entries = [entry] });
+        var extra = new ExtraLootService(fixture.Config, fixture.Catalog, fixture.Presets, new CopyCloner(), Logger<ExtraLootService>(), null!);
+        Assert.Equal(scav, extra.AddBotLoot(cacheKey, false, "Backpack", new() { [new(Vanilla)] = 100 }).ContainsKey(new(A)));
+    }
+
+    [Theory]
+    [InlineData("pt-BR")]
+    [InlineData("en-US")]
+    public void ChancesAcceptBothDecimalSeparators(string culture)
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new(culture);
+        try
+        {
+            Assert.True(DecimalInput.TryParse("2.5", out double dot)); Assert.Equal(2.5, dot);
+            Assert.True(DecimalInput.TryParse("2,5", out double comma)); Assert.Equal(2.5, comma);
+            Assert.False(DecimalInput.TryParse("abc", out _));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
+    }
+
+    [Fact]
+    public void EveryContainerOnTheInstalledMapsHasAPosition()
+    {
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "wwwroot", "maps"));
+        using var positions = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "container-positions.json")));
+        foreach (var file in System.IO.Directory.EnumerateFiles(Path.Combine(Database, "locations"), "staticContainers.json", SearchOption.AllDirectories))
+        {
+            using var map = JsonDocument.Parse(File.ReadAllText(file));
+            var ids = map.RootElement.GetProperty("staticContainers").EnumerateArray().Select(c => c.GetProperty("template").GetProperty("Id").GetString()!).ToList();
+            if (ids.Count == 0) continue;
+            var known = positions.RootElement.GetProperty("maps").GetProperty(Path.GetFileName(Path.GetDirectoryName(file)!));
+            Assert.DoesNotContain(ids, id => !known.TryGetProperty(id, out _));
+        }
+    }
+
+    [Fact]
+    public void SavedOtherPoolsBecomeBarterItems()
+    {
+        var entry = Entry(A, 10);
+        entry.Static = new() { Mode = TargetMode.Categories, Categories = [LootCategories.Other, LootCategories.BarterItem, Container] };
+        entry.Loose = new() { Enabled = true, Mode = TargetMode.Categories, Categories = [LootCategories.Other] };
+        var normalized = ConfigValidation.Normalize(new() { Entries = [entry] }).Entries[0];
+        Assert.Equal([LootCategories.BarterItem, Container], normalized.Static.Categories);
+        Assert.Equal([LootCategories.BarterItem], normalized.Loose.Categories);
+    }
+
+    [Fact]
+    public void LooseRatioLeavesOutTheSpotsThatAlwaysSpawn()
+    {
+        var always = Spawn(); always.Template!.IsAlwaysSpawn = true; always.Template.Id = "always"; always.Probability = 0.75;
+        var alternative = Spawn(); alternative.Template!.IsAlwaysSpawn = true; alternative.Template.Id = "always"; alternative.Probability = 0.75;
+        var forced = Spawn(); forced.Template!.Id = "forced";
+        var budget = LooseBudget.Of(new LooseLoot
+        {
+            SpawnpointCount = new() { Mean = 10, Std = 0 },
+            Spawnpoints = [always, alternative, .. Enumerable.Range(0, 100).Select(_ => Spawn())],
+            SpawnpointsForced = [forced, forced],
+        });
+        Assert.Equal(new LooseBudget(10, 100, 2), budget);
+        // vanilla rolls 10 - 2 spots, x3 rolls 30 - 2
+        Assert.Equal(3.5, budget.Ratio(1, 3, fixedUseBudget: true), 5);
+        Assert.Equal(3.75, budget.Ratio(1, 3, fixedUseBudget: false), 5);
+        Assert.Equal(1, new LooseBudget(2, 100, 5).Ratio(1, 3, fixedUseBudget: true));
+    }
+
+    [Fact]
     public void QualitySettingsDefaultOffAndSurviveSaveAndReload()
     {
         Assert.False(ConfigValidation.Normalize(JsonSerializer.Deserialize<LootPoolConfig>("{}", ConfigService.JsonOptions)!).Quality.Enabled);
@@ -532,6 +627,7 @@ public class RegressionTests
         Assert.Equal([0, 20_000], loaded.ValueTiers.Select(tier => tier.From));
     }
 
+    private static string Database => Path.Combine(Environment.GetEnvironmentVariable("SPT_PATH") ?? @"C:\SPT50", "SPT_Runtime", "SPT_Data", "database");
     private static LootEntry Entry(string id, double chance, bool loose = false) => new()
     {
         Tpl = id, Static = new() { Mode = TargetMode.All, ChancePercent = chance }, Loose = new() { Enabled = loose, Mode = TargetMode.All, ChancePercent = chance },

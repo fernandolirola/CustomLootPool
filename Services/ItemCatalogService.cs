@@ -1,3 +1,4 @@
+using CustomLootPool.Models;
 using SPTarkov.DI.Annotations;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
@@ -43,11 +44,18 @@ public sealed class ItemCatalogService(TemplateTable templateTable, LocaleServic
         ["sandbox_start"] = "Ground Zero (first raid)",
     };
 
-    public static string MapName(string id, bool portuguese = false)
+    private static readonly Dictionary<string, string> PortugueseMapNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        var name = MapNames.TryGetValue(id, out var n) ? n : id;
-        return portuguese ? name.Replace("(day)", "(dia)").Replace("(night)", "(noite)") : name;
-    }
+        ["factory4_day"] = "Factory (dia)",
+        ["factory4_night"] = "Factory (noite)",
+        ["laboratory_dark"] = "The Lab (apag\u00e3o)",
+        ["laboratory_event"] = "Lab infectado",
+        ["factory_event"] = "Factory infectada",
+        ["sandbox_start"] = "Ground Zero (primeira raid)",
+    };
+
+    public static string MapName(string id, bool portuguese = false) =>
+        (portuguese ? PortugueseMapNames.GetValueOrDefault(id) : null) ?? MapNames.GetValueOrDefault(id) ?? id;
 
     public void Build()
     {
@@ -55,6 +63,14 @@ public sealed class ItemCatalogService(TemplateTable templateTable, LocaleServic
         var english = localeService.GetLocaleDb("en");
         var items = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
         var englishNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The locale has empty names for some entries, such as the mechanical keys category
+        string? LocaleName(MongoId id) => locale.GetValueOrDefault($"{id} Name") is { Length: > 0 } name ? name : null;
+        var categoryNames = templateTable.Items
+            .Where(kv => !string.Equals(kv.Value.Type, "Item", StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(
+                kv => kv.Key.ToString(),
+                kv => LocaleName(kv.Key) ?? SplitCamel(kv.Value.Name ?? kv.Key.ToString()),
+                StringComparer.OrdinalIgnoreCase);
 
         foreach ((MongoId id, TemplateItem template) in templateTable.Items)
         {
@@ -64,12 +80,10 @@ public sealed class ItemCatalogService(TemplateTable templateTable, LocaleServic
             }
 
             string key = id.ToString();
-            string name = locale.GetValueOrDefault($"{key} Name") ?? template.Name ?? key;
+            string name = LocaleName(id) ?? template.Name ?? key;
             string shortName = locale.GetValueOrDefault($"{key} ShortName") ?? string.Empty;
-            string parentId = template.Parent.ToString();
-            string parentName = templateTable.Items.TryGetValue(template.Parent, out var parent)
-                ? locale.GetValueOrDefault($"{parentId} Name") ?? parent.Name ?? parentId
-                : parentId;
+            string parentId = LootCategories.Current(template.Parent.ToString());
+            string parentName = categoryNames.GetValueOrDefault(parentId, parentId);
 
             items[key] = new CatalogItem(
                 key,
@@ -88,12 +102,7 @@ public sealed class ItemCatalogService(TemplateTable templateTable, LocaleServic
         }
 
         _items = items;
-        _categoryNames = templateTable.Items
-            .Where(kv => !string.Equals(kv.Value.Type, "Item", StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(
-                kv => kv.Key.ToString(),
-                kv => locale.GetValueOrDefault($"{kv.Key} Name") ?? SplitCamel(kv.Value.Name ?? kv.Key.ToString()),
-                StringComparer.OrdinalIgnoreCase);
+        _categoryNames = categoryNames;
         _englishNames = englishNames;
     }
 

@@ -370,7 +370,7 @@ public class LootInjectionService(
         if ((entries.Count == 0 && quality is null) || data.Spawnpoints is null) return summary;
         var spawnpoints = data.Spawnpoints.ToList();
         data.Spawnpoints = spawnpoints;
-        double ratio = LooseRatio(mapId, data.SpawnpointCount?.Mean ?? 0, CountRollableSpawnpoints(spawnpoints));
+        double ratio = Compensate ? LooseRatio(mapId, LooseBudget.Of(data)) : 1;
         var forced = new List<Spawnpoint>();
         var originals = spawnpoints.Where(sp => sp.Template?.Items is not null && sp.ItemDistribution is not null && sp.Template.IsAlwaysSpawn != true && sp.ItemDistribution.Sum(item => item.RelativeProbability ?? 0) > 0)
             .Select(sp => (sp, parents: sp.Template!.Items!.Where(item => item.ComposedKey is not null).SelectMany(item => AncestorsOf(item.Template)).ToHashSet(StringComparer.OrdinalIgnoreCase)))
@@ -390,7 +390,7 @@ public class LootInjectionService(
         {
             var matching = entries.Where(entry => entry.Loose.Enabled && ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId) > 0
                 && (entry.Loose.Mode == TargetMode.All || parents.Overlaps(TargetCategories(entry.Loose.Mode, entry.Loose.Categories, catalog.Get(entry.Tpl)!))))
-                .GroupBy(entry => entry.Tpl).ToDictionary(group => group.Key, group => ClampChance(group.Max(entry => ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId)) / (Compensate ? ratio : 1)));
+                .GroupBy(entry => entry.Tpl).ToDictionary(group => group.Key, group => ClampChance(group.Max(entry => ChanceFor(entry.Loose.ChancePercent, entry.Loose.MapChances, mapId)) / ratio));
             if (matching.Count == 0 && quality is null) continue;
             var roots = sp.Template!.Items!.Where(item => item.ComposedKey is not null).GroupBy(item => item.ComposedKey!).ToDictionary(group => group.Key, group => group.First());
             var distributions = sp.ItemDistribution!.Where(item => item.ComposedKey?.Key is not null && roots.ContainsKey(item.ComposedKey.Key)).ToList();
@@ -445,7 +445,7 @@ public class LootInjectionService(
             LocationId = $"{source.LocationId}_clp{index}",
             Probability = 1,
             Template = template,
-            ItemDistribution = [],
+            ItemDistribution = [new() { ComposedKey = new() { Key = id }, RelativeProbability = 1 }],
         };
     }
 
@@ -714,31 +714,14 @@ public class LootInjectionService(
         return 1;
     }
 
-    private static int CountRollableSpawnpoints(IEnumerable<Spawnpoint> spawnpoints)
-    {
-        return spawnpoints.Count(sp => sp.Template?.IsAlwaysSpawn != true && (sp.Probability ?? 0) is > 0 and < 1);
-    }
-
     public double StaticRatio(string mapId)
     {
         double baseValue = Multiplier(_baseStatic, mapId);
         return baseValue > 0 ? Multiplier(locationConfig.StaticLootMultiplier, mapId) / baseValue : 1;
     }
 
-    /// <summary>
-    /// Loose loot can't pick more spots than the map has, so a x50 multiplier usually means "every spot" rather than 50x the items
-    /// </summary>
-    public double LooseRatio(string mapId, double mean, int points)
-    {
-        if (mean <= 0 || points <= 0)
-        {
-            return 1;
-        }
-
-        double current = Math.Min(Multiplier(locationConfig.LooseLootMultiplier, mapId) * mean, points);
-        double baseline = Math.Min(Multiplier(_baseLoose, mapId) * mean, points);
-        return baseline > 0 ? current / baseline : 1;
-    }
+    private double LooseRatio(string mapId, LooseBudget budget) =>
+        budget.Ratio(Multiplier(_baseLoose, mapId), Multiplier(locationConfig.LooseLootMultiplier, mapId), fixedUseBudget: !LotsOfLootInstalled);
 
     public List<MultiplierInfo>? GetMultipliers()
     {
@@ -750,11 +733,7 @@ public class LootInjectionService(
         var stats = _poolIndex!.Result.LooseStats;
         return _maps.Keys
             .OrderBy(MapName)
-            .Select(map =>
-            {
-                var (mean, points) = stats.GetValueOrDefault(map);
-                return new MultiplierInfo(map, MapName(map), StaticRatio(map), LooseRatio(map, mean, points));
-            })
+            .Select(map => new MultiplierInfo(map, MapName(map), StaticRatio(map), LooseRatio(map, stats.GetValueOrDefault(map))))
             .ToList();
     }
 
@@ -829,11 +808,12 @@ public class LootInjectionService(
             for (int depth = 0; depth < 32 && templateTable.Items.TryGetValue(current, out var template); depth++)
             {
                 var parent = template.Parent.ToString();
-                if (string.IsNullOrEmpty(parent) || parent == RootItemId || !result.Add(parent))
+                if (string.IsNullOrEmpty(parent) || parent == RootItemId)
                 {
                     break;
                 }
 
+                result.Add(LootCategories.Current(parent));
                 current = template.Parent;
             }
 
@@ -877,7 +857,7 @@ public class LootInjectionService(
         public Dictionary<string, Dictionary<string, ItemStat>> StaticItems { get; } = [];
         public Dictionary<string, Dictionary<string, HashSet<int>>> LooseSpots { get; } = [];
         public Dictionary<string, Dictionary<string, ItemStat>> LooseItems { get; } = [];
-        public Dictionary<string, (double Mean, int Points)> LooseStats { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, LooseBudget> LooseStats { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, HashSet<string>> MapContainers { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> LooseSpotCount { get; } = new(StringComparer.OrdinalIgnoreCase);
         // Raw weights per container type and per loose loot spot, for the quality preview
@@ -959,7 +939,7 @@ public class LootInjectionService(
                 var looseLoot = RawValue(location.LooseLoot);
                 var allSpawnpoints = looseLoot?.Spawnpoints?.ToList() ?? [];
                 index.LoosePositions[mapId] = [];
-                index.LooseStats[mapId] = (looseLoot?.SpawnpointCount?.Mean ?? 0, CountRollableSpawnpoints(allSpawnpoints));
+                index.LooseStats[mapId] = LooseBudget.Of(looseLoot);
 
                 for (int spIndex = 0; spIndex < allSpawnpoints.Count; spIndex++)
                 {

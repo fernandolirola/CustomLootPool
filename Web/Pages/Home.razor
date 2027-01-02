@@ -80,7 +80,7 @@
                             @onclick="() => SetCompensate(false)">
                         <span class="clp-lol-radio"></span>
                         <span class="clp-lol-option-copy">
-                            <strong>@T("Crescer junto com o Lots of Loot", "Grow with Lots of Loot")</strong>
+                            <strong>@LotsOfLoot ? T("Crescer junto com o Lots of Loot", "Grow with Lots of Loot") : T("Crescer junto com os multiplicadores", "Grow with the multipliers")</strong>
                             <span>@T("O item fica mais comum, como todo o resto do loot. A % que você digita é usada do jeito que está.",
                                      "Your item becomes more common, like the rest of the loot. The % you type is used as is.")</span>
                         </span>
@@ -90,8 +90,8 @@
                         <span class="clp-lol-radio"></span>
                         <span class="clp-lol-option-copy">
                             <strong>@T("Manter a quantidade do jogo original", "Keep the vanilla amount")</strong>
-                            <span>@T("Você acha mais ou menos a mesma quantidade que acharia sem o Lots of Loot. O mod baixa a % em cada mapa para compensar os sorteios extras.",
-                                     "You find about as many as you would without Lots of Loot. The mod lowers the % on each map to make up for the extra rolls.")</span>
+                            <span>@T($"Você acha mais ou menos a mesma quantidade que acharia sem {ModLabel}. O mod baixa a % em cada mapa para compensar os sorteios extras.",
+                                     $"You find about as many as you would without {ModLabel}. The mod lowers the % on each map to make up for the extra rolls.")</span>
                         </span>
                     </button>
                 </div>
@@ -776,9 +776,12 @@
         lifetime.Dispose();
     }
 
-    private void OnExternalChange() => InvokeAsync(() =>
+    private void OnExternalChange() => InvokeAsync(async () =>
     {
-        if (!IsDirty) Reload();
+        if (!IsDirty)
+        {
+            await ReloadKeepingCollapsed();
+        }
         else externalChange = ConfigService.Revision != savedRevision;
         StateHasChanged();
     });
@@ -1146,13 +1149,19 @@
 
         importJson = string.Empty;
         shareMode = null;
+        if (valid.Count == 0)
+        {
+            Snackbar.Add(T("Nada novo para importar.", "Nothing new to import."), Severity.Info);
+            return;
+        }
+
         var msg = T($"{valid.Count} item(ns) importado(s). Não esqueça de salvar.", $"{valid.Count} item(s) imported. Don't forget to save.");
         if (unknown > 0)
         {
             msg += T($" {unknown} não existe(m) neste servidor e será(ão) ignorado(s).", $" {unknown} don't exist on this server and will be ignored.");
         }
 
-        Snackbar.Add(msg, valid.Count > 0 ? Severity.Success : Severity.Info);
+        Snackbar.Add(msg, Severity.Success);
     }
 
     // Cards in "change item" mode, and copies that were just made and still wait for their item
@@ -1323,10 +1332,15 @@
         collapsed.Remove(entry);
     }
 
-    private async Task Discard()
+    private async Task ReloadKeepingCollapsed()
     {
         Reload();
         await RestoreCollapsed();
+    }
+
+    private async Task Discard()
+    {
+        await ReloadKeepingCollapsed();
         Snackbar.Add(T("Alterações descartadas.", "Changes discarded."), Severity.Normal);
     }
 

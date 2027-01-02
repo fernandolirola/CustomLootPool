@@ -29,7 +29,7 @@ public class ExtraLootService(
 {
     private static readonly HashSet<string> ScavRoles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "assault", "marksman", "cursedassault", "crazyassaultevent", "assaultgroup",
+        "assault", "marksman", "cursedassault", "crazyassaultevent", "assaultgroup", "assaulttutorial",
     };
 
     internal static ExtraLootService? Instance { get; private set; }
@@ -93,6 +93,8 @@ public class ExtraLootService(
             return pool;
         }
 
+        // The server passes its loot cache key, which is "role/difficulty" for bots with difficulty variants
+        role = role.Split('/')[0];
         bool boss = role.StartsWith("boss", StringComparison.OrdinalIgnoreCase) || role.StartsWith("follower", StringComparison.OrdinalIgnoreCase);
         bool scav = !isPmc && ScavRoles.Contains(role);
 

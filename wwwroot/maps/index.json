@@ -476,7 +476,8 @@
     "Name": "ground-zero",
     "Maps": [
       "sandbox",
-      "sandbox_high"
+      "sandbox_high",
+      "sandbox_start"
     ],
     "DefaultLevel": 0,
     "Rotation": 180,
@@ -1050,7 +1051,8 @@
     "Name": "factory",
     "Maps": [
       "factory4_day",
-      "factory4_night"
+      "factory4_night",
+      "factory_event"
     ],
     "DefaultLevel": 0,
     "Rotation": 90,

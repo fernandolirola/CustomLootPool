@@ -49,8 +49,8 @@ internal static class ConfigValidation
             Require(Enum.IsDefined(entry.Static.Mode) && Enum.IsDefined(entry.Loose.Mode) && entry.Loose.Mode != TargetMode.Selected,
                 $"{path}: invalid target mode.");
             entry.Static.Containers = Ids(entry.Static.Containers, path + ".Static.Containers");
-            entry.Static.Categories = Ids(entry.Static.Categories, path + ".Static.Categories");
-            entry.Loose.Categories = Ids(entry.Loose.Categories, path + ".Loose.Categories");
+            entry.Static.Categories = Categories(entry.Static.Categories, path + ".Static.Categories");
+            entry.Loose.Categories = Categories(entry.Loose.Categories, path + ".Loose.Categories");
             Chance(entry.Static.ChancePercent, 90, path + ".Static.ChancePercent");
             Chance(entry.Loose.ChancePercent, 90, path + ".Loose.ChancePercent");
             Chance(entry.Bots.ChancePercent, 90, path + ".Bots.ChancePercent");
@@ -109,6 +109,7 @@ internal static class ConfigValidation
     }
 
     private static List<string> Ids(List<string> source, string path) => Strings(source, path).Select(id => Id(id, path)).ToList();
+    private static List<string> Categories(List<string> source, string path) => Ids(source, path).Select(LootCategories.Current).Distinct().ToList();
     private static string Id(string value, string path)
     {
         Require(value is not null && value.Trim().Length == 24 && value.Trim().All(Uri.IsHexDigit), $"{path} must be a 24-character hexadecimal item ID.");
